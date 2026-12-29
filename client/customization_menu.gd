@@ -25,6 +25,7 @@ const ClubBadgePreviewScript: GDScript = preload("res://client/club_badge_previe
 const FormationBoard2DScript: GDScript = preload("res://client/formation_board_2d.gd")
 const AthleteAppearanceScript: GDScript = preload("res://client/visuals/athlete_appearance.gd")
 const AthletePreviewStageScript: GDScript = preload("res://client/visuals/preview/athlete_preview_stage.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 const ServerProtocolScript: GDScript = preload("res://server/protocol.gd")
 
 const OUTFIELD_ATTR_KEYS: Array[String] = ["mov", "pas", "pot", "fin", "dri", "def", "fis"]
@@ -39,6 +40,17 @@ const ATTR_DISPLAY_NAMES: Dictionary = {
 	"fis": "FIS (Físico)",
 	"alc": "ALC (Alcance/Reflexo)",
 	"fir": "FIR (Firmeza)",
+}
+const ATTR_DESCRIPTIONS: Dictionary = {
+	"mov": "Governa quantas casas o atleta percorre no turno e o alcance do carrinho.",
+	"pas": "Governa o alcance máximo e a precisão (menor dispersão) de passes rasteiros e altos.",
+	"pot": "Governa a distância máxima de chute ao gol e o alcance sem perda de precisão (FIN).",
+	"fin": "Governa a chance de marcar e a pressão sobre o goleiro (Encaixe, Rebote ou Fura-Luva).",
+	"dri": "Governa a capacidade de escapar de desarmes no duelo 1x1 contra marcadores.",
+	"def": "Governa o raio da zona de interceptação de passes, o bote e a força de desarme.",
+	"fis": "Governa o raio de jogo de corpo, disputas divididas/aéreas e proteção da bola.",
+	"alc": "Governa a largura da zona de cobertura do goleiro e o alcance para defender chutes.",
+	"fir": "Governa a firmeza das defesas do goleiro: segurar firme (Encaixe) vs. ceder Rebote ou Fura-Luva.",
 }
 
 var store: PresetStoreScript = PresetStoreScript.new()
@@ -62,6 +74,10 @@ var _btn_save_local: Button = null
 var _share_code_edit: LineEdit = null
 var _btn_export_code: Button = null
 var _btn_import_code: Button = null
+var _budget_card: PanelContainer = null
+var _budget_bar: ProgressBar = null
+var _budget_remaining_label: Label = null
+var _btn_reset_budget: Button = null
 var _salary_cap_label: Label = null
 var _validation_label: Label = null
 var _btn_lock_queue: Button = null
@@ -109,10 +125,32 @@ var _appearance_controls_box: VBoxContainer = null
 var _preview_stage: AthletePreviewStageScript = null
 var _app_number_spin: SpinBox = null
 var _app_skin_btn: ColorPickerButton = null
-var _app_face_style_opt: OptionButton = null
+var _app_height_slider: HSlider = null
+var _app_weight_slider: HSlider = null
+var _app_head_shape_opt: OptionButton = null
+var _app_eye_opt: OptionButton = null
+var _app_eye_color_btn: ColorPickerButton = null
+var _app_brow_opt: OptionButton = null
+var _app_brow_color_btn: ColorPickerButton = null
+var _app_nose_opt: OptionButton = null
+var _app_mouth_opt: OptionButton = null
+var _app_face_adjust_toggle: Button = null
+var _app_face_adjust_box: VBoxContainer = null
+var _app_eye_scale_sl: HSlider = null
+var _app_eye_y_sl: HSlider = null
+var _app_eye_sep_sl: HSlider = null
+var _app_brow_scale_sl: HSlider = null
+var _app_brow_y_sl: HSlider = null
+var _app_nose_scale_sl: HSlider = null
+var _app_nose_y_sl: HSlider = null
+var _app_mouth_scale_sl: HSlider = null
+var _app_mouth_y_sl: HSlider = null
 var _app_blush_check: CheckBox = null
 var _app_bandage_opt: OptionButton = null
 var _app_hair_opt: OptionButton = null
+var _app_torso_opt: OptionButton = null
+var _app_cleat_opt: OptionButton = null
+var _app_cleat_color: ColorPickerButton = null
 var _app_hair_base_btn: ColorPickerButton = null
 var _app_hair_tip_btn: ColorPickerButton = null
 var _app_hair_height_slider: HSlider = null
@@ -138,7 +176,8 @@ var _app_glove_l_color: ColorPickerButton = null
 var _app_glove_r_color: ColorPickerButton = null
 
 # Formation column widgets
-var _btn_mode_kickoff: Button = null
+var _btn_mode_kickoff_atk: Button = null
+var _btn_mode_kickoff_def: Button = null
 var _btn_mode_corner_atk: Button = null
 var _btn_mode_corner_def: Button = null
 var _def_corner_option: OptionButton = null
@@ -551,10 +590,11 @@ func build_ui() -> void:
 	offset_right = 0.0
 	offset_bottom = 0.0
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = FuticBrandScript.get_theme()
 
 	var bg: ColorRect = ColorRect.new()
 	bg.name = "Backdrop"
-	bg.color = Color(0.05, 0.07, 0.11, 0.90 if _embedded_mode else 0.98)
+	bg.color = Color(FuticBrandScript.NIGHT_TURF, 0.92 if _embedded_mode else 0.98)
 	_bg_rect = bg
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.offset_left = 0.0
@@ -598,7 +638,7 @@ func build_ui() -> void:
 func _build_top_bar(parent: VBoxContainer) -> void:
 	var header_card: PanelContainer = PanelContainer.new()
 	header_card.name = "PresetBarCard"
-	header_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.12, 0.18, 0.96), Color(0.24, 0.44, 0.72, 0.85), 10, 12, 8, 1))
+	header_card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 3, 12, 8, 1))
 	parent.add_child(header_card)
 
 	var bar_1: HBoxContainer = HBoxContainer.new()
@@ -645,20 +685,16 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	_btn_save_local.pressed.connect(func() -> void: save_presets())
 	bar_1.add_child(_btn_save_local)
 
-	_salary_cap_label = Label.new()
-	_salary_cap_label.name = "SalaryCapLabel"
-	_salary_cap_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_salary_cap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_salary_cap_label.add_theme_font_size_override("font_size", 15)
-	_salary_cap_label.clip_text = true
-	bar_1.add_child(_salary_cap_label)
+	var bar_spacer: Control = Control.new()
+	bar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_1.add_child(bar_spacer)
 
 	_btn_launch_bot = Button.new()
 	_btn_launch_bot.name = "LaunchBotMatchButton"
 	_btn_launch_bot.text = "▶ Jogar vs Bot"
 	_btn_launch_bot.custom_minimum_size = Vector2(124.0, 32.0)
 	_btn_launch_bot.focus_mode = Control.FOCUS_NONE
-	_apply_btn_state_style(_btn_launch_bot, Color(0.14, 0.42, 0.26, 0.96), Color(0.32, 0.85, 0.52, 0.95), Color(0.18, 0.52, 0.32, 1.0), 8, 10, 4, 1)
+	FuticBrandScript.apply_primary_cta(_btn_launch_bot, 10, 4)
 	_btn_launch_bot.pressed.connect(func() -> void: launch_bot_match_requested.emit(get_active_preset().duplicate_preset() as TeamPresetScript))
 	bar_1.add_child(_btn_launch_bot)
 
@@ -666,6 +702,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	_btn_launch_sandbox.text = "Sandbox"
 	_btn_launch_sandbox.custom_minimum_size = Vector2(80.0, 32.0)
 	_btn_launch_sandbox.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_field_button(_btn_launch_sandbox, 10, 4)
 	_btn_launch_sandbox.pressed.connect(func() -> void: launch_sandbox_requested.emit(get_active_preset().duplicate_preset() as TeamPresetScript))
 	bar_1.add_child(_btn_launch_sandbox)
 
@@ -677,6 +714,49 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	_btn_close.visible = not _embedded_mode
 	_btn_close.pressed.connect(func() -> void: close_requested.emit())
 	bar_1.add_child(_btn_close)
+
+	_budget_card = PanelContainer.new()
+	_budget_card.name = "BudgetCard"
+	_budget_card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.FIELD, 0.94), FuticBrandScript.GOLD, 3, 14, 8, 2))
+	parent.add_child(_budget_card)
+
+	var budget_row: HBoxContainer = HBoxContainer.new()
+	budget_row.name = "BudgetRow"
+	budget_row.add_theme_constant_override("separation", 14)
+	_budget_card.add_child(budget_row)
+
+	_salary_cap_label = Label.new()
+	_salary_cap_label.name = "SalaryCapLabel"
+	_salary_cap_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_salary_cap_label.add_theme_font_size_override("font_size", 19)
+	budget_row.add_child(_salary_cap_label)
+
+	_budget_bar = ProgressBar.new()
+	_budget_bar.name = "SalaryCapBar"
+	_budget_bar.min_value = 0.0
+	_budget_bar.max_value = float(SimConstantsScript.SALARY_CAP_TOTAL)
+	_budget_bar.show_percentage = false
+	_budget_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_budget_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_budget_bar.custom_minimum_size = Vector2(180.0, 14.0)
+	budget_row.add_child(_budget_bar)
+
+	_budget_remaining_label = Label.new()
+	_budget_remaining_label.name = "SalaryCapRemainingLabel"
+	_budget_remaining_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_budget_remaining_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_budget_remaining_label.add_theme_font_size_override("font_size", 14)
+	budget_row.add_child(_budget_remaining_label)
+
+	_btn_reset_budget = Button.new()
+	_btn_reset_budget.name = "ResetBudgetButton"
+	_btn_reset_budget.text = "↺ Resetar"
+	_btn_reset_budget.tooltip_text = "Zera todos os atributos e remove todas as skills do elenco atual (0 / %d pts)." % SimConstantsScript.SALARY_CAP_TOTAL
+	_btn_reset_budget.custom_minimum_size = Vector2(96.0, 30.0)
+	_btn_reset_budget.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_alert_button(_btn_reset_budget, 10, 4)
+	_btn_reset_budget.pressed.connect(func() -> void: reset_all_budget())
+	budget_row.add_child(_btn_reset_budget)
 
 	var status_row: HBoxContainer = HBoxContainer.new()
 	status_row.name = "ValidationRow"
@@ -1002,29 +1082,38 @@ func _build_formation_tab(parent: VBoxContainer) -> void:
 	mode_row.add_theme_constant_override("separation", 8)
 	col.add_child(mode_row)
 
-	_btn_mode_kickoff = Button.new()
-	_btn_mode_kickoff.text = "Kickoff"
-	_btn_mode_kickoff.custom_minimum_size = Vector2(104.0, 34.0)
-	_btn_mode_kickoff.focus_mode = Control.FOCUS_NONE
-	_btn_mode_kickoff.pressed.connect(func() -> void: _set_board_mode(FormationBoard2DScript.EditMode.KICKOFF))
-	mode_row.add_child(_btn_mode_kickoff)
+	_btn_mode_kickoff_atk = Button.new()
+	_btn_mode_kickoff_atk.name = "BtnModeKickoffAtk"
+	_btn_mode_kickoff_atk.text = "Kickoff c/ Bola"
+	_btn_mode_kickoff_atk.custom_minimum_size = Vector2(114.0, 34.0)
+	_btn_mode_kickoff_atk.focus_mode = Control.FOCUS_NONE
+	_btn_mode_kickoff_atk.pressed.connect(func() -> void: _set_board_mode(FormationBoard2DScript.EditMode.KICKOFF_ATTACK))
+	mode_row.add_child(_btn_mode_kickoff_atk)
+
+	_btn_mode_kickoff_def = Button.new()
+	_btn_mode_kickoff_def.name = "BtnModeKickoffDef"
+	_btn_mode_kickoff_def.text = "Kickoff s/ Bola"
+	_btn_mode_kickoff_def.custom_minimum_size = Vector2(114.0, 34.0)
+	_btn_mode_kickoff_def.focus_mode = Control.FOCUS_NONE
+	_btn_mode_kickoff_def.pressed.connect(func() -> void: _set_board_mode(FormationBoard2DScript.EditMode.KICKOFF_DEFENSE))
+	mode_row.add_child(_btn_mode_kickoff_def)
 
 	_btn_mode_corner_atk = Button.new()
 	_btn_mode_corner_atk.text = "Esc. Ofensivo"
-	_btn_mode_corner_atk.custom_minimum_size = Vector2(124.0, 34.0)
+	_btn_mode_corner_atk.custom_minimum_size = Vector2(106.0, 34.0)
 	_btn_mode_corner_atk.focus_mode = Control.FOCUS_NONE
 	_btn_mode_corner_atk.pressed.connect(func() -> void: _set_board_mode(FormationBoard2DScript.EditMode.CORNER_ATTACK))
 	mode_row.add_child(_btn_mode_corner_atk)
 
 	_btn_mode_corner_def = Button.new()
 	_btn_mode_corner_def.text = "Esc. Defensivo"
-	_btn_mode_corner_def.custom_minimum_size = Vector2(128.0, 34.0)
+	_btn_mode_corner_def.custom_minimum_size = Vector2(108.0, 34.0)
 	_btn_mode_corner_def.focus_mode = Control.FOCUS_NONE
 	_btn_mode_corner_def.pressed.connect(func() -> void: _set_board_mode(FormationBoard2DScript.EditMode.CORNER_DEFENSE))
 	mode_row.add_child(_btn_mode_corner_def)
 
 	_def_corner_option = OptionButton.new()
-	_def_corner_option.custom_minimum_size = Vector2(150.0, 34.0)
+	_def_corner_option.custom_minimum_size = Vector2(128.0, 34.0)
 	_def_corner_option.focus_mode = Control.FOCUS_NONE
 	_def_corner_option.add_item("Canto Sup (0,0)")
 	_def_corner_option.add_item("Canto Inf (0,12)")
@@ -1032,6 +1121,7 @@ func _build_formation_tab(parent: VBoxContainer) -> void:
 	mode_row.add_child(_def_corner_option)
 
 	_formation_board = FormationBoard2DScript.new()
+	_formation_board.edit_mode = FormationBoard2DScript.EditMode.KICKOFF_ATTACK
 	_formation_board.custom_minimum_size = Vector2(460.0, 340.0)
 	_formation_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_formation_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1227,13 +1317,45 @@ func refresh_all() -> void:
 	_btn_lock_queue.disabled = not val.is_valid
 	_btn_leave_queue.visible = is_locked_for_queue
 
-	_salary_cap_label.text = "ORÇAMENTO: %d / %d pts" % [val.total_cost, SimConstantsScript.SALARY_CAP_TOTAL]
+	_salary_cap_label.text = "ORÇAMENTO DO TIME: %d / %d pts" % [val.total_cost, SimConstantsScript.SALARY_CAP_TOTAL]
+	var remaining_pts: int = SimConstantsScript.SALARY_CAP_TOTAL - val.total_cost
+	var budget_accent: Color = Color(0.36, 0.94, 0.60, 1.0)
+	var budget_bg: Color = Color(0.06, 0.14, 0.12, 0.96)
+	var budget_bar_bg: Color = Color(0.06, 0.10, 0.14, 0.96)
 	if val.total_cost > SimConstantsScript.SALARY_CAP_TOTAL:
-		_salary_cap_label.modulate = Color(1.0, 0.42, 0.38, 1.0)
+		budget_accent = Color(1.0, 0.36, 0.34, 1.0)
+		budget_bg = Color(0.20, 0.06, 0.08, 0.96)
+		if _budget_remaining_label != null:
+			_budget_remaining_label.text = "EXCEDIDO EM +%d pts!" % (val.total_cost - SimConstantsScript.SALARY_CAP_TOTAL)
 	elif val.total_cost == SimConstantsScript.SALARY_CAP_TOTAL:
-		_salary_cap_label.modulate = Color(1.0, 0.86, 0.36, 1.0)
+		budget_accent = Color(1.0, 0.84, 0.28, 1.0)
+		budget_bg = Color(0.18, 0.14, 0.05, 0.96)
+		if _budget_remaining_label != null:
+			_budget_remaining_label.text = "ORÇAMENTO COMPLETO (0 pts restantes)"
 	else:
-		_salary_cap_label.modulate = Color(0.54, 0.96, 0.68, 1.0)
+		budget_accent = Color(0.36, 0.94, 0.60, 1.0)
+		budget_bg = Color(0.06, 0.14, 0.12, 0.96)
+		if _budget_remaining_label != null:
+			_budget_remaining_label.text = "Disponível: %d pts  •  Máx/atleta: %d pts" % [remaining_pts, SimConstantsScript.MAX_POINTS_PER_PLAYER]
+	_salary_cap_label.modulate = budget_accent
+	if _budget_remaining_label != null:
+		_budget_remaining_label.modulate = budget_accent.lightened(0.18)
+	if _budget_card != null:
+		_budget_card.add_theme_stylebox_override("panel", _make_card_style(budget_bg, budget_accent, 10, 14, 8, 2))
+	if _budget_bar != null:
+		_budget_bar.value = float(clampi(val.total_cost, 0, SimConstantsScript.SALARY_CAP_TOTAL))
+		var bar_bg_style: StyleBoxFlat = StyleBoxFlat.new()
+		bar_bg_style.bg_color = budget_bar_bg
+		bar_bg_style.border_color = budget_accent.darkened(0.35)
+		bar_bg_style.set_border_width_all(1)
+		bar_bg_style.set_corner_radius_all(6)
+		var bar_fill_style: StyleBoxFlat = StyleBoxFlat.new()
+		bar_fill_style.bg_color = budget_accent
+		bar_fill_style.set_corner_radius_all(6)
+		_budget_bar.add_theme_stylebox_override("background", bar_bg_style)
+		_budget_bar.add_theme_stylebox_override("fill", bar_fill_style)
+	if _btn_reset_budget != null:
+		_btn_reset_budget.disabled = is_locked_for_queue or val.total_cost == 0
 
 	if team != null:
 		if _sidebar_swatch_primary != null:
@@ -1286,19 +1408,22 @@ func refresh_all() -> void:
 			if _player_name_edit.text != sel_p.player_name:
 				_player_name_edit.text = sel_p.player_name
 			_player_name_edit.editable = not is_locked_for_queue
-			_rebuild_allocator_rows(team, sel_p)
-			_rebuild_skill_buttons(team, sel_p)
-			_refresh_appearance_panel(team, sel_p)
+			if _center_tab == 0:
+				_rebuild_allocator_rows(team, sel_p)
+				_rebuild_skill_buttons(team, sel_p)
+			elif _center_tab == 1:
+				_refresh_appearance_panel(team, sel_p)
 
 		_sync_workspace_tabs_visual()
 
-		_formation_board.read_only = is_locked_for_queue
-		_formation_board.selected_player_idx = selected_player_idx
-		_formation_board.bind_preset(team)
-		_def_corner_option.disabled = is_locked_for_queue
-		var def_corner: Vector2i = team.get_effective_defensive_corner()
-		_def_corner_option.select(1 if def_corner.y == SimConstantsScript.GRID_MAX_Y else 0)
-		_refresh_formation_mode_buttons()
+		if _center_tab == 2:
+			_formation_board.read_only = is_locked_for_queue
+			_formation_board.selected_player_idx = selected_player_idx
+			_formation_board.bind_preset(team)
+			_def_corner_option.disabled = is_locked_for_queue
+			var def_corner: Vector2i = team.get_effective_defensive_corner()
+			_def_corner_option.select(1 if def_corner.y == SimConstantsScript.GRID_MAX_Y else 0)
+			_refresh_formation_mode_buttons()
 
 	_update_status_labels(val)
 	_refreshing_ui = false
@@ -1313,6 +1438,8 @@ func _sync_workspace_tabs_visual() -> void:
 		_formation_tab_box.visible = (_center_tab == 2)
 	if _club_tab_box != null:
 		_club_tab_box.visible = (_center_tab == 3)
+	if _preview_stage != null:
+		_preview_stage.set_preview_active(_center_tab == 1 and is_visible_in_tree())
 
 	var tab_pairs: Array[Array] = [
 		[_btn_tab_attrs, 0],
@@ -1338,7 +1465,8 @@ func _refresh_formation_mode_buttons() -> void:
 		return
 	var cur_mode: int = _formation_board.edit_mode
 	var mode_pairs: Array[Array] = [
-		[_btn_mode_kickoff, FormationBoard2DScript.EditMode.KICKOFF],
+		[_btn_mode_kickoff_atk, FormationBoard2DScript.EditMode.KICKOFF_ATTACK],
+		[_btn_mode_kickoff_def, FormationBoard2DScript.EditMode.KICKOFF_DEFENSE],
 		[_btn_mode_corner_atk, FormationBoard2DScript.EditMode.CORNER_ATTACK],
 		[_btn_mode_corner_def, FormationBoard2DScript.EditMode.CORNER_DEFENSE],
 	]
@@ -1475,6 +1603,16 @@ func _rebuild_allocator_rows(team: TeamPresetScript, pp: PlayerPresetScript) -> 
 		lvl_bar.custom_minimum_size = Vector2(0.0, 5.0)
 		row_box.add_child(lvl_bar)
 
+		var desc_txt: String = str(ATTR_DESCRIPTIONS.get(attr_key, ""))
+		if not desc_txt.is_empty():
+			var desc_lbl: Label = Label.new()
+			desc_lbl.name = "AttrDesc_%s" % attr_key
+			desc_lbl.text = desc_txt
+			desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc_lbl.add_theme_font_size_override("font_size", 11)
+			desc_lbl.modulate = Color(0.84, 0.90, 0.98, 0.95)
+			row_box.add_child(desc_lbl)
+
 		var effect_lbl: Label = Label.new()
 		effect_lbl.text = AttributeFormulasScript.format_attribute_effect(
 			attr_key,
@@ -1484,7 +1622,7 @@ func _rebuild_allocator_rows(team: TeamPresetScript, pp: PlayerPresetScript) -> 
 		)
 		effect_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		effect_lbl.add_theme_font_size_override("font_size", 12)
-		effect_lbl.modulate = Color(0.68, 0.78, 0.90, 1.0)
+		effect_lbl.modulate = Color(0.56, 0.86, 0.96, 1.0)
 		row_box.add_child(effect_lbl)
 
 		_attr_row_widgets[attr_key] = {
@@ -1517,35 +1655,73 @@ func _rebuild_skill_buttons(team: TeamPresetScript, pp: PlayerPresetScript) -> v
 		var equipped: bool = pp.skills.has(sid)
 		var team_cnt: int = int(team_counts.get(sid, 0))
 		var at_team_cap: bool = (not equipped and team_cnt >= SimConstantsScript.MAX_SKILL_COPIES_PER_TEAM)
+		var skill_name: String = str(info.get("name", sid))
+		var skill_cost: int = int(info.get("cost", 0))
+		var skill_cd: int = int(info.get("cooldown", 0))
+		var skill_desc: String = str(info.get("description", ""))
+
+		var card_bg: Color = Color(0.08, 0.13, 0.20, 0.96)
+		var card_border: Color = Color(0.22, 0.36, 0.56, 0.85)
+		if equipped:
+			card_bg = Color(0.08, 0.20, 0.15, 0.96)
+			card_border = Color(0.32, 0.86, 0.54, 0.95)
+		elif at_team_cap:
+			card_bg = Color(0.14, 0.10, 0.12, 0.90)
+			card_border = Color(0.46, 0.26, 0.28, 0.82)
+
+		var skill_card: PanelContainer = PanelContainer.new()
+		skill_card.name = "SkillCard_%s" % sid
+		skill_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		skill_card.add_theme_stylebox_override("panel", _make_card_style(card_bg, card_border, 8, 8, 6, 1))
+		_skills_container.add_child(skill_card)
+
+		var card_vbox: VBoxContainer = VBoxContainer.new()
+		card_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_vbox.add_theme_constant_override("separation", 4)
+		skill_card.add_child(card_vbox)
+
 		var btn: Button = Button.new()
 		btn.name = "SkillBtn_%s" % sid
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0.0, 50.0)
+		btn.custom_minimum_size = Vector2(0.0, 48.0)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 13)
+		btn.tooltip_text = "%s (%d pts • CD %d)\n%s" % [skill_name, skill_cost, skill_cd, skill_desc]
 		var prefix: String = "★ " if equipped else ("✕ " if at_team_cap else "+ ")
 		btn.text = "%s%s\n%d pts • CD %d • Time %d/%d" % [
 			prefix,
-			str(info.get("name", sid)),
-			int(info.get("cost", 0)),
-			int(info.get("cooldown", 0)),
+			skill_name,
+			skill_cost,
+			skill_cd,
 			team_cnt,
 			SimConstantsScript.MAX_SKILL_COPIES_PER_TEAM,
 		]
 		if equipped:
-			_apply_btn_state_style(btn, Color(0.14, 0.38, 0.28, 0.96), Color(0.36, 0.90, 0.58, 1.0), Color(0.18, 0.46, 0.34, 1.0), 8, 12, 6, 2)
+			_apply_btn_state_style(btn, Color(0.14, 0.38, 0.28, 0.96), Color(0.36, 0.90, 0.58, 1.0), Color(0.18, 0.46, 0.34, 1.0), 7, 10, 5, 2)
 			btn.modulate = Color(0.92, 1.0, 0.94, 1.0)
 		elif at_team_cap:
-			_apply_btn_state_style(btn, Color(0.16, 0.12, 0.14, 0.85), Color(0.50, 0.28, 0.30, 0.80), Color(0.22, 0.15, 0.17, 0.92), 8, 12, 6, 1)
+			_apply_btn_state_style(btn, Color(0.16, 0.12, 0.14, 0.85), Color(0.50, 0.28, 0.30, 0.80), Color(0.22, 0.15, 0.17, 0.92), 7, 10, 5, 1)
 			btn.modulate = Color(0.76, 0.68, 0.70, 1.0)
 		else:
-			_apply_btn_state_style(btn, Color(0.10, 0.15, 0.23, 0.94), Color(0.26, 0.44, 0.66, 0.88), Color(0.15, 0.22, 0.34, 0.98), 8, 12, 6, 1)
+			_apply_btn_state_style(btn, Color(0.10, 0.15, 0.23, 0.94), Color(0.26, 0.44, 0.66, 0.88), Color(0.15, 0.22, 0.34, 0.98), 7, 10, 5, 1)
 			btn.modulate = Color(0.92, 0.96, 1.0, 1.0)
 		btn.disabled = is_locked_for_queue
 		btn.pressed.connect(func() -> void: toggle_player_skill(selected_player_idx, sid))
-		_skills_container.add_child(btn)
+		card_vbox.add_child(btn)
 		_skill_buttons[sid] = btn
+
+		if not skill_desc.is_empty():
+			var desc_lbl: Label = Label.new()
+			desc_lbl.name = "SkillDesc_%s" % sid
+			desc_lbl.text = skill_desc
+			desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			desc_lbl.add_theme_font_size_override("font_size", 11)
+			desc_lbl.modulate = Color(0.74, 0.84, 0.94, 1.0)
+			card_vbox.add_child(desc_lbl)
 
 
 func _update_status_labels(val: PresetValidatorScript.ValidationResult = null) -> void:
@@ -1660,10 +1836,62 @@ func _apply_store_op_feedback(res: Dictionary, success_msg: String) -> void:
 # ------------------------------------------------------------------------------
 # Modular Athlete Appearance Public API & 3D Preview Panel
 # ------------------------------------------------------------------------------
-func set_center_tab(tab_idx: int) -> void:
-	_center_tab = clampi(tab_idx, 0, 3)
-	_sync_workspace_tabs_visual()
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _preview_stage != null:
+		_preview_stage.set_preview_active(_center_tab == 1 and is_visible_in_tree())
+
+
+func reset_all_budget() -> bool:
+	if is_locked_for_queue:
+		last_error_code = ServerProtocolScript.ERR_PRESET_ALREADY_LOCKED
+		return false
+	var team: TeamPresetScript = get_active_preset()
+	if team == null:
+		return false
+	for pp: PlayerPresetScript in team.players:
+		if pp == null:
+			continue
+		pp.mov = 0
+		pp.pas = 0
+		pp.pot = 0
+		pp.fin = 0
+		pp.dri = 0
+		pp.def = 0
+		pp.fis = 0
+		pp.alc = 0
+		pp.fir = 0
+		pp.skills.clear()
+	last_error_code = ""
+	last_status_message = "Orçamento resetado (0 / %d pts)." % SimConstantsScript.SALARY_CAP_TOTAL
+	if auto_save_to_disk:
+		store.save_to_disk()
 	refresh_all()
+	preset_changed.emit(team)
+	return true
+
+
+func set_center_tab(tab_idx: int) -> void:
+	var next_tab: int = clampi(tab_idx, 0, 3)
+	_center_tab = next_tab
+	_sync_workspace_tabs_visual()
+	var team: TeamPresetScript = get_active_preset()
+	if team != null:
+		var sel_p: PlayerPresetScript = team.players[selected_player_idx] if selected_player_idx < team.players.size() else null
+		if _center_tab == 0 and sel_p != null:
+			_rebuild_allocator_rows(team, sel_p)
+			_rebuild_skill_buttons(team, sel_p)
+		elif _center_tab == 1 and sel_p != null:
+			_refresh_appearance_panel(team, sel_p)
+		elif _center_tab == 2:
+			_formation_board.read_only = is_locked_for_queue
+			_formation_board.selected_player_idx = selected_player_idx
+			_formation_board.bind_preset(team)
+			_def_corner_option.disabled = is_locked_for_queue
+			var def_corner: Vector2i = team.get_effective_defensive_corner()
+			_def_corner_option.select(1 if def_corner.y == SimConstantsScript.GRID_MAX_Y else 0)
+			_refresh_formation_mode_buttons()
+	if _preview_stage != null:
+		_preview_stage.set_preview_active(_center_tab == 1 and is_visible_in_tree())
 
 
 func set_player_appearance_field(player_idx: int, key: String, value: Variant) -> bool:
@@ -1679,6 +1907,100 @@ func set_player_appearance_field(player_idx: int, key: String, value: Variant) -
 	var resolved: Dictionary = AthleteAppearanceScript.resolve_appearance(pp.appearance, player_idx, pp.is_goalkeeper())
 	resolved[key] = value
 	pp.appearance = AthleteAppearanceScript.resolve_appearance(resolved, player_idx, pp.is_goalkeeper())
+	if auto_save_to_disk:
+		store.save_to_disk()
+	refresh_all()
+	preset_changed.emit(team)
+	return true
+
+
+func _select_option_by_metadata(opt: OptionButton, target_id: String) -> void:
+	if opt == null:
+		return
+	for i: int in range(opt.item_count):
+		if str(opt.get_item_metadata(i)) == target_id:
+			opt.select(i)
+			return
+	if opt.item_count > 0:
+		opt.select(0)
+
+
+func randomize_player_appearance(player_idx: int) -> bool:
+	if is_locked_for_queue:
+		return false
+	var team: TeamPresetScript = get_active_preset()
+	if team == null or player_idx < 0 or player_idx >= team.players.size():
+		return false
+	var pp: PlayerPresetScript = team.players[player_idx]
+	if pp == null:
+		return false
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.randomize()
+	var hair_palette: Array[Color] = [
+		Color(0.14, 0.10, 0.08, 1.0),
+		Color(0.38, 0.22, 0.12, 1.0),
+		Color(0.84, 0.62, 0.22, 1.0),
+		Color(0.84, 0.24, 0.22, 1.0),
+		Color(0.12, 0.62, 0.72, 1.0),
+		Color(0.56, 0.26, 0.82, 1.0),
+	]
+	var acc_palette: Array[Color] = [
+		Color(0.98, 0.82, 0.16, 1.0),
+		Color(0.96, 0.97, 0.98, 1.0),
+		Color(0.96, 0.42, 0.40, 1.0),
+		Color(0.18, 0.74, 0.48, 1.0),
+		Color(0.18, 0.22, 0.26, 1.0),
+	]
+	var h_base: Color = hair_palette[rng.randi() % hair_palette.size()]
+	var h_tip: Color = h_base.lerp(hair_palette[rng.randi() % hair_palette.size()], 0.65).lightened(0.15)
+	var new_app: Dictionary = {
+		"jersey_number": rng.randi_range(1, 99),
+		"skin_color": AthleteAppearanceScript.SKIN_PALETTE[rng.randi() % AthleteAppearanceScript.SKIN_PALETTE.size()],
+		"eye_style": rng.randi() % AthleteAppearanceScript.EYE_STYLES.size(),
+		"eye_color": acc_palette[rng.randi() % acc_palette.size()],
+		"brow_style": rng.randi() % AthleteAppearanceScript.BROW_STYLES.size(),
+		"brow_color": h_base,
+		"nose_style": rng.randi() % AthleteAppearanceScript.NOSE_STYLES.size(),
+		"mouth_style": rng.randi() % AthleteAppearanceScript.MOUTH_STYLES.size(),
+		"eye_scale": rng.randf_range(0.88, 1.18),
+		"eye_pos_y": rng.randf_range(-0.06, 0.06),
+		"eye_spacing": rng.randf_range(-0.06, 0.06),
+		"brow_scale": rng.randf_range(0.88, 1.18),
+		"brow_pos_y": rng.randf_range(-0.05, 0.05),
+		"nose_scale": rng.randf_range(0.85, 1.20),
+		"nose_pos_y": rng.randf_range(-0.04, 0.04),
+		"mouth_scale": rng.randf_range(0.88, 1.18),
+		"mouth_pos_y": rng.randf_range(-0.04, 0.04),
+		"body_height": rng.randf_range(0.90, 1.10),
+		"body_weight": rng.randf_range(0.88, 1.16),
+		"head_shape": AthleteAppearanceScript.MODULAR_HEAD_SHAPES[rng.randi() % AthleteAppearanceScript.MODULAR_HEAD_SHAPES.size()],
+		"show_blush": rng.randf() < 0.18,
+		"bandage_mode": rng.randi() % AthleteAppearanceScript.BANDAGE_MODES.size() if rng.randf() > 0.55 else 0,
+		"torso_style": AthleteAppearanceScript.MODULAR_TORSO_STYLES[rng.randi() % AthleteAppearanceScript.MODULAR_TORSO_STYLES.size()],
+		"hair_style": AthleteAppearanceScript.MODULAR_HAIR_STYLES[rng.randi() % AthleteAppearanceScript.MODULAR_HAIR_STYLES.size()],
+		"hair_base_color": h_base,
+		"hair_tip_color": h_tip,
+		"hair_grad_height": rng.randf_range(-0.05, 0.25),
+		"hair_grad_softness": rng.randf_range(0.04, 0.18),
+		"head_accessory": AthleteAppearanceScript.MODULAR_HEAD_ACCESSORIES[rng.randi() % AthleteAppearanceScript.MODULAR_HEAD_ACCESSORIES.size()],
+		"head_accessory_color": acc_palette[rng.randi() % acc_palette.size()],
+		"head_acc_offset": Vector3.ZERO,
+		"head_acc_rot_deg": Vector3.ZERO,
+		"head_acc_scale": Vector3.ONE,
+		"face_accessory": AthleteAppearanceScript.MODULAR_FACE_ACCESSORIES[rng.randi() % AthleteAppearanceScript.MODULAR_FACE_ACCESSORIES.size()],
+		"face_accessory_color": acc_palette[rng.randi() % acc_palette.size()],
+		"face_lens_color": acc_palette[rng.randi() % acc_palette.size()],
+		"face_acc_offset": Vector3.ZERO,
+		"face_acc_rot_deg": Vector3.ZERO,
+		"face_acc_scale": Vector3.ONE,
+		"left_knee_pad": rng.randf() > 0.55,
+		"right_knee_pad": rng.randf() > 0.55,
+		"left_wristband": rng.randf() > 0.55,
+		"right_wristband": rng.randf() > 0.55,
+		"cleat_style": AthleteAppearanceScript.MODULAR_CLEAT_STYLES[rng.randi() % AthleteAppearanceScript.MODULAR_CLEAT_STYLES.size()],
+		"cleat_color": acc_palette[rng.randi() % acc_palette.size()],
+	}
+	pp.appearance = AthleteAppearanceScript.resolve_appearance(new_app, player_idx, pp.is_goalkeeper())
 	if auto_save_to_disk:
 		store.save_to_disk()
 	refresh_all()
@@ -1747,6 +2069,14 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 		)
 		expr_row.add_child(eb)
 
+	var btn_randomize_app: Button = Button.new()
+	btn_randomize_app.name = "RandomizeAthleteBtn"
+	btn_randomize_app.text = "Aleatorizar Atleta"
+	btn_randomize_app.custom_minimum_size = Vector2(0.0, 34.0)
+	btn_randomize_app.focus_mode = Control.FOCUS_NONE
+	btn_randomize_app.pressed.connect(func() -> void: randomize_player_appearance(selected_player_idx))
+	left_col.add_child(btn_randomize_app)
+
 	var btn_reset_app: Button = Button.new()
 	btn_reset_app.text = "Restaurar Arquétipo Padrão"
 	btn_reset_app.custom_minimum_size = Vector2(0.0, 34.0)
@@ -1756,13 +2086,22 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 
 	var right_card: PanelContainer = PanelContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.10, 0.16, 0.95), Color(0.22, 0.36, 0.56, 0.85), 10, 14, 12, 1))
 	_appearance_tab_box.add_child(right_card)
+
+	var ctrl_scroll: ScrollContainer = ScrollContainer.new()
+	ctrl_scroll.name = "AppearanceControlsScroll"
+	ctrl_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ctrl_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ctrl_scroll.custom_minimum_size = Vector2(0.0, 360.0)
+	right_card.add_child(ctrl_scroll)
 
 	var ctrl_col: VBoxContainer = VBoxContainer.new()
 	ctrl_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ctrl_col.add_theme_constant_override("separation", 8)
-	right_card.add_child(ctrl_col)
+	ctrl_scroll.add_child(ctrl_col)
 	_appearance_controls_box = ctrl_col
 
 	var ctrl_hdr: Label = Label.new()
@@ -1798,47 +2137,245 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	)
 	row_num.add_child(_app_skin_btn)
 
-	# Face style + blush + bandage
-	var row_face: HBoxContainer = HBoxContainer.new()
-	row_face.add_theme_constant_override("separation", 8)
-	ctrl_col.add_child(row_face)
-	_app_face_style_opt = OptionButton.new()
-	_app_face_style_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for fs: String in AthleteAppearanceScript.FACE_STYLES:
-		_app_face_style_opt.add_item(fs)
-	_app_face_style_opt.item_selected.connect(func(idx: int) -> void:
+	# Visual-only Body Height & Weight sliders (head stays round/unstretched)
+	_app_height_slider = _add_slider_row("Altura:", 0.85, 1.15, 0.02, func(v: float) -> void:
 		if not _refreshing_ui:
-			set_player_appearance_field(selected_player_idx, "face_style", idx)
+			set_player_appearance_field(selected_player_idx, "body_height", v)
 	)
-	row_face.add_child(_app_face_style_opt)
+	_app_height_slider.name = "HeightSlider"
+	_app_weight_slider = _add_slider_row("Peso:", 0.82, 1.24, 0.02, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "body_weight", v)
+	)
+	_app_weight_slider.name = "WeightSlider"
+
+	# Modular head shape selector (6 stylized shapes with unified cranium)
+	var row_head_shape: HBoxContainer = HBoxContainer.new()
+	row_head_shape.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_head_shape)
+	var lbl_hshape: Label = Label.new()
+	lbl_hshape.text = "Formato Cabeça:"
+	lbl_hshape.custom_minimum_size = Vector2(92.0, 0.0)
+	row_head_shape.add_child(lbl_hshape)
+	_app_head_shape_opt = OptionButton.new()
+	_app_head_shape_opt.name = "HeadShapeOption"
+	_app_head_shape_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for hsid: String in AthleteAppearanceScript.MODULAR_HEAD_SHAPES:
+		var hs_idx: int = _app_head_shape_opt.item_count
+		_app_head_shape_opt.add_item(str(AthleteAppearanceScript.HEAD_SHAPE_LABELS.get(hsid, hsid)))
+		_app_head_shape_opt.set_item_metadata(hs_idx, hsid)
+	_app_head_shape_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "head_shape", str(_app_head_shape_opt.get_item_metadata(idx)))
+	)
+	row_head_shape.add_child(_app_head_shape_opt)
+
+	# Separated modular face: Eyes, Eyebrows, Nose, Mouth + colors + collapsible transform sliders
+	var row_eye: HBoxContainer = HBoxContainer.new()
+	row_eye.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_eye)
+	var lbl_eye: Label = Label.new()
+	lbl_eye.text = "Olhos:"
+	lbl_eye.custom_minimum_size = Vector2(92.0, 0.0)
+	row_eye.add_child(lbl_eye)
+	_app_eye_opt = OptionButton.new()
+	_app_eye_opt.name = "EyeStyleOption"
+	_app_eye_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for es: String in AthleteAppearanceScript.EYE_STYLES:
+		_app_eye_opt.add_item(es)
+	_app_eye_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "eye_style", idx)
+	)
+	row_eye.add_child(_app_eye_opt)
+	_app_eye_color_btn = ColorPickerButton.new()
+	_app_eye_color_btn.name = "EyeColorPicker"
+	_app_eye_color_btn.custom_minimum_size = Vector2(40.0, 26.0)
+	_app_eye_color_btn.color_changed.connect(func(c: Color) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "eye_color", c)
+	)
+	row_eye.add_child(_app_eye_color_btn)
+
+	var row_brow: HBoxContainer = HBoxContainer.new()
+	row_brow.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_brow)
+	var lbl_brow: Label = Label.new()
+	lbl_brow.text = "Sobrancelhas:"
+	lbl_brow.custom_minimum_size = Vector2(92.0, 0.0)
+	row_brow.add_child(lbl_brow)
+	_app_brow_opt = OptionButton.new()
+	_app_brow_opt.name = "BrowStyleOption"
+	_app_brow_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for bs: String in AthleteAppearanceScript.BROW_STYLES:
+		_app_brow_opt.add_item(bs)
+	_app_brow_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "brow_style", idx)
+	)
+	row_brow.add_child(_app_brow_opt)
+	_app_brow_color_btn = ColorPickerButton.new()
+	_app_brow_color_btn.name = "BrowColorPicker"
+	_app_brow_color_btn.custom_minimum_size = Vector2(40.0, 26.0)
+	_app_brow_color_btn.color_changed.connect(func(c: Color) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "brow_color", c)
+	)
+	row_brow.add_child(_app_brow_color_btn)
+
+	var row_nose: HBoxContainer = HBoxContainer.new()
+	row_nose.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_nose)
+	var lbl_nose: Label = Label.new()
+	lbl_nose.text = "Nariz:"
+	lbl_nose.custom_minimum_size = Vector2(92.0, 0.0)
+	row_nose.add_child(lbl_nose)
+	_app_nose_opt = OptionButton.new()
+	_app_nose_opt.name = "NoseStyleOption"
+	_app_nose_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for ns: String in AthleteAppearanceScript.NOSE_STYLES:
+		_app_nose_opt.add_item(ns)
+	_app_nose_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "nose_style", idx)
+	)
+	row_nose.add_child(_app_nose_opt)
+
+	var row_mouth: HBoxContainer = HBoxContainer.new()
+	row_mouth.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_mouth)
+	var lbl_mouth: Label = Label.new()
+	lbl_mouth.text = "Boca:"
+	lbl_mouth.custom_minimum_size = Vector2(92.0, 0.0)
+	row_mouth.add_child(lbl_mouth)
+	_app_mouth_opt = OptionButton.new()
+	_app_mouth_opt.name = "MouthStyleOption"
+	_app_mouth_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for ms: String in AthleteAppearanceScript.MOUTH_STYLES:
+		_app_mouth_opt.add_item(ms)
+	_app_mouth_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "mouth_style", idx)
+	)
+	row_mouth.add_child(_app_mouth_opt)
+
+	_app_face_adjust_toggle = Button.new()
+	_app_face_adjust_toggle.name = "FaceAdjustToggleBtn"
+	_app_face_adjust_toggle.text = "Ajustar Tamanho e Posição do Rosto ▸"
+	_app_face_adjust_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_app_face_adjust_toggle.focus_mode = Control.FOCUS_NONE
+	_app_face_adjust_toggle.pressed.connect(func() -> void:
+		if _app_face_adjust_box != null:
+			_app_face_adjust_box.visible = not _app_face_adjust_box.visible
+			_app_face_adjust_toggle.text = (
+				"Ajustar Tamanho e Posição do Rosto ▾"
+				if _app_face_adjust_box.visible
+				else "Ajustar Tamanho e Posição do Rosto ▸"
+			)
+	)
+	ctrl_col.add_child(_app_face_adjust_toggle)
+
+	_app_face_adjust_box = VBoxContainer.new()
+	_app_face_adjust_box.name = "FaceAdjustBox"
+	_app_face_adjust_box.visible = false
+	_app_face_adjust_box.add_theme_constant_override("separation", 4)
+	ctrl_col.add_child(_app_face_adjust_box)
+
+	_app_eye_scale_sl = _add_slider_row_in(_app_face_adjust_box, "Olhos Tamanho:", 0.65, 1.45, 0.02, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "eye_scale", v)
+	)
+	_app_eye_y_sl = _add_slider_row_in(_app_face_adjust_box, "Olhos Altura Y:", -0.22, 0.22, 0.01, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "eye_pos_y", v)
+	)
+	_app_eye_sep_sl = _add_slider_row_in(_app_face_adjust_box, "Olhos Distância X:", -0.18, 0.22, 0.01, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "eye_spacing", v)
+	)
+	_app_brow_scale_sl = _add_slider_row_in(_app_face_adjust_box, "Sobr. Tamanho:", 0.65, 1.45, 0.02, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "brow_scale", v)
+	)
+	_app_brow_y_sl = _add_slider_row_in(_app_face_adjust_box, "Sobr. Altura Y:", -0.22, 0.22, 0.01, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "brow_pos_y", v)
+	)
+	_app_nose_scale_sl = _add_slider_row_in(_app_face_adjust_box, "Nariz Tamanho:", 0.55, 1.55, 0.02, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "nose_scale", v)
+	)
+	_app_nose_y_sl = _add_slider_row_in(_app_face_adjust_box, "Nariz Altura Y:", -0.22, 0.22, 0.01, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "nose_pos_y", v)
+	)
+	_app_mouth_scale_sl = _add_slider_row_in(_app_face_adjust_box, "Boca Tamanho:", 0.65, 1.45, 0.02, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "mouth_scale", v)
+	)
+	_app_mouth_y_sl = _add_slider_row_in(_app_face_adjust_box, "Boca Altura Y:", -0.22, 0.22, 0.01, func(v: float) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "mouth_pos_y", v)
+	)
+
+	var row_blush_band: HBoxContainer = HBoxContainer.new()
+	row_blush_band.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_blush_band)
 	_app_blush_check = CheckBox.new()
 	_app_blush_check.text = "Blush"
 	_app_blush_check.toggled.connect(func(on: bool) -> void:
 		if not _refreshing_ui:
 			set_player_appearance_field(selected_player_idx, "show_blush", on)
 	)
-	row_face.add_child(_app_blush_check)
+	row_blush_band.add_child(_app_blush_check)
 
 	_app_bandage_opt = OptionButton.new()
+	_app_bandage_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for bm: String in AthleteAppearanceScript.BANDAGE_MODES:
 		_app_bandage_opt.add_item("Esparadrapo: " + bm)
 	_app_bandage_opt.item_selected.connect(func(idx: int) -> void:
 		if not _refreshing_ui:
 			set_player_appearance_field(selected_player_idx, "bandage_mode", idx)
 	)
-	ctrl_col.add_child(_app_bandage_opt)
+	row_blush_band.add_child(_app_bandage_opt)
+
+	# Torso style (modular GLB jersey cut)
+	var row_torso: HBoxContainer = HBoxContainer.new()
+	row_torso.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_torso)
+	var lbl_torso: Label = Label.new()
+	lbl_torso.text = "Corte Camisa:"
+	row_torso.add_child(lbl_torso)
+	_app_torso_opt = OptionButton.new()
+	_app_torso_opt.name = "TorsoStyleOption"
+	_app_torso_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for ts: String in AthleteAppearanceScript.MODULAR_TORSO_STYLES:
+		var t_idx: int = _app_torso_opt.item_count
+		_app_torso_opt.add_item(str(AthleteAppearanceScript.TORSO_LABELS.get(ts, ts)))
+		_app_torso_opt.set_item_metadata(t_idx, ts)
+	_app_torso_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "torso_style", str(_app_torso_opt.get_item_metadata(idx)))
+	)
+	row_torso.add_child(_app_torso_opt)
 
 	# Hair style + 2-color gradient
 	var row_hair: HBoxContainer = HBoxContainer.new()
 	row_hair.add_theme_constant_override("separation", 8)
 	ctrl_col.add_child(row_hair)
+	var lbl_hair: Label = Label.new()
+	lbl_hair.text = "Cabelo:"
+	row_hair.add_child(lbl_hair)
 	_app_hair_opt = OptionButton.new()
+	_app_hair_opt.name = "HairStyleOption"
 	_app_hair_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for hs: String in AthleteAppearanceScript.HAIR_STYLES:
-		_app_hair_opt.add_item(hs)
+	for hs: String in AthleteAppearanceScript.MODULAR_HAIR_STYLES:
+		var h_idx: int = _app_hair_opt.item_count
+		_app_hair_opt.add_item(str(AthleteAppearanceScript.HAIR_LABELS.get(hs, hs)))
+		_app_hair_opt.set_item_metadata(h_idx, hs)
 	_app_hair_opt.item_selected.connect(func(idx: int) -> void:
 		if not _refreshing_ui:
-			set_player_appearance_field(selected_player_idx, "hair_style", _app_hair_opt.get_item_text(idx))
+			set_player_appearance_field(selected_player_idx, "hair_style", str(_app_hair_opt.get_item_metadata(idx)))
 	)
 	row_hair.add_child(_app_hair_opt)
 	_app_hair_base_btn = ColorPickerButton.new()
@@ -1873,12 +2410,15 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	lbl_hacc.text = "Cabeça:"
 	row_hacc.add_child(lbl_hacc)
 	_app_head_acc_opt = OptionButton.new()
+	_app_head_acc_opt.name = "HeadAccOption"
 	_app_head_acc_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for ha: String in AthleteAppearanceScript.HEAD_ACCESSORIES:
-		_app_head_acc_opt.add_item(ha)
+	for ha: String in AthleteAppearanceScript.MODULAR_HEAD_ACCESSORIES:
+		var ha_idx: int = _app_head_acc_opt.item_count
+		_app_head_acc_opt.add_item(str(AthleteAppearanceScript.HEAD_ACC_LABELS.get(ha, ha)))
+		_app_head_acc_opt.set_item_metadata(ha_idx, ha)
 	_app_head_acc_opt.item_selected.connect(func(idx: int) -> void:
 		if not _refreshing_ui:
-			set_player_appearance_field(selected_player_idx, "head_accessory", _app_head_acc_opt.get_item_text(idx))
+			set_player_appearance_field(selected_player_idx, "head_accessory", str(_app_head_acc_opt.get_item_metadata(idx)))
 	)
 	row_hacc.add_child(_app_head_acc_opt)
 	_app_head_acc_color = ColorPickerButton.new()
@@ -1889,7 +2429,7 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	)
 	row_hacc.add_child(_app_head_acc_color)
 
-	_app_head_off_y = _add_slider_row("Cabeça Offset Y:", -0.10, 0.12, 0.005, func(v: float) -> void:
+	_app_head_off_y = _add_slider_row("Cabeça Offset Y:", -0.12, 0.18, 0.005, func(v: float) -> void:
 		if not _refreshing_ui:
 			var cur: Dictionary = _current_resolved_appearance()
 			var off: Vector3 = cur.get("head_acc_offset", Vector3.ZERO) as Vector3
@@ -1914,12 +2454,15 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	lbl_facc.text = "Rosto:"
 	row_facc.add_child(lbl_facc)
 	_app_face_acc_opt = OptionButton.new()
+	_app_face_acc_opt.name = "FaceAccOption"
 	_app_face_acc_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for fa: String in AthleteAppearanceScript.FACE_ACCESSORIES:
-		_app_face_acc_opt.add_item(fa)
+	for fa: String in AthleteAppearanceScript.MODULAR_FACE_ACCESSORIES:
+		var fa_idx: int = _app_face_acc_opt.item_count
+		_app_face_acc_opt.add_item(str(AthleteAppearanceScript.FACE_ACC_LABELS.get(fa, fa)))
+		_app_face_acc_opt.set_item_metadata(fa_idx, fa)
 	_app_face_acc_opt.item_selected.connect(func(idx: int) -> void:
 		if not _refreshing_ui:
-			set_player_appearance_field(selected_player_idx, "face_accessory", _app_face_acc_opt.get_item_text(idx))
+			set_player_appearance_field(selected_player_idx, "face_accessory", str(_app_face_acc_opt.get_item_metadata(idx)))
 	)
 	row_facc.add_child(_app_face_acc_opt)
 	_app_face_acc_color = ColorPickerButton.new()
@@ -1937,7 +2480,7 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	)
 	row_facc.add_child(_app_face_lens_color)
 
-	_app_face_off_y = _add_slider_row("Rosto Offset Y:", -0.06, 0.16, 0.005, func(v: float) -> void:
+	_app_face_off_y = _add_slider_row("Rosto Offset Y:", -0.10, 0.20, 0.005, func(v: float) -> void:
 		if not _refreshing_ui:
 			var cur: Dictionary = _current_resolved_appearance()
 			var off: Vector3 = cur.get("face_acc_offset", Vector3.ZERO) as Vector3
@@ -2029,13 +2572,43 @@ func _build_appearance_tab(parent: VBoxContainer) -> void:
 	)
 	_app_gk_gloves_row.add_child(_app_glove_r_color)
 
+	# Cleat style + color
+	var row_cleat: HBoxContainer = HBoxContainer.new()
+	row_cleat.add_theme_constant_override("separation", 8)
+	ctrl_col.add_child(row_cleat)
+	var lbl_cleat: Label = Label.new()
+	lbl_cleat.text = "Chuteira:"
+	row_cleat.add_child(lbl_cleat)
+	_app_cleat_opt = OptionButton.new()
+	_app_cleat_opt.name = "CleatStyleOption"
+	_app_cleat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for cs: String in AthleteAppearanceScript.MODULAR_CLEAT_STYLES:
+		var c_idx: int = _app_cleat_opt.item_count
+		_app_cleat_opt.add_item(str(AthleteAppearanceScript.CLEAT_LABELS.get(cs, cs)))
+		_app_cleat_opt.set_item_metadata(c_idx, cs)
+	_app_cleat_opt.item_selected.connect(func(idx: int) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "cleat_style", str(_app_cleat_opt.get_item_metadata(idx)))
+	)
+	row_cleat.add_child(_app_cleat_opt)
+	_app_cleat_color = ColorPickerButton.new()
+	_app_cleat_color.custom_minimum_size = Vector2(40.0, 26.0)
+	_app_cleat_color.color_changed.connect(func(c: Color) -> void:
+		if not _refreshing_ui:
+			set_player_appearance_field(selected_player_idx, "cleat_color", c)
+	)
+	row_cleat.add_child(_app_cleat_color)
+
 
 func _add_slider_row(label_text: String, min_v: float, max_v: float, step_v: float, cb: Callable) -> HSlider:
+	return _add_slider_row_in(_appearance_controls_box, label_text, min_v, max_v, step_v, cb)
+
+
+func _add_slider_row_in(parent_box: VBoxContainer, label_text: String, min_v: float, max_v: float, step_v: float, cb: Callable) -> HSlider:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var target_parent: VBoxContainer = _appearance_controls_box if _appearance_controls_box != null else null
-	if target_parent != null:
-		target_parent.add_child(row)
+	if parent_box != null:
+		parent_box.add_child(row)
 	var lbl: Label = Label.new()
 	lbl.custom_minimum_size = Vector2(124.0, 0.0)
 	lbl.text = label_text
@@ -2068,14 +2641,53 @@ func _refresh_appearance_panel(team: TeamPresetScript, pp: PlayerPresetScript) -
 	_app_number_spin.editable = not dis
 	_app_skin_btn.color = app.get("skin_color", Color(0.96, 0.80, 0.67)) as Color
 	_app_skin_btn.disabled = dis
-	_app_face_style_opt.select(int(app.get("face_style", 0)))
-	_app_face_style_opt.disabled = dis
+	if _app_height_slider != null:
+		_app_height_slider.value = float(app.get("body_height", 1.0))
+		_app_height_slider.editable = not dis
+	if _app_weight_slider != null:
+		_app_weight_slider.value = float(app.get("body_weight", 1.0))
+		_app_weight_slider.editable = not dis
+	if _app_head_shape_opt != null:
+		_select_option_by_metadata(_app_head_shape_opt, AthleteAppearanceScript.resolve_modular_head_id(str(app.get("head_shape", "head_oval"))))
+		_app_head_shape_opt.disabled = dis
+	_app_eye_opt.select(int(app.get("eye_style", 0)))
+	_app_eye_opt.disabled = dis
+	_app_eye_color_btn.color = app.get("eye_color", Color(0.14, 0.13, 0.44, 1.0)) as Color
+	_app_eye_color_btn.disabled = dis
+	_app_brow_opt.select(int(app.get("brow_style", 0)))
+	_app_brow_opt.disabled = dis
+	_app_brow_color_btn.color = app.get("brow_color", Color(0.06, 0.05, 0.06, 1.0)) as Color
+	_app_brow_color_btn.disabled = dis
+	_app_nose_opt.select(int(app.get("nose_style", 0)))
+	_app_nose_opt.disabled = dis
+	_app_mouth_opt.select(int(app.get("mouth_style", 0)))
+	_app_mouth_opt.disabled = dis
+	_app_eye_scale_sl.value = float(app.get("eye_scale", 1.0))
+	_app_eye_scale_sl.editable = not dis
+	_app_eye_y_sl.value = float(app.get("eye_pos_y", 0.0))
+	_app_eye_y_sl.editable = not dis
+	_app_eye_sep_sl.value = float(app.get("eye_spacing", 0.0))
+	_app_eye_sep_sl.editable = not dis
+	_app_brow_scale_sl.value = float(app.get("brow_scale", 1.0))
+	_app_brow_scale_sl.editable = not dis
+	_app_brow_y_sl.value = float(app.get("brow_pos_y", 0.0))
+	_app_brow_y_sl.editable = not dis
+	_app_nose_scale_sl.value = float(app.get("nose_scale", 1.0))
+	_app_nose_scale_sl.editable = not dis
+	_app_nose_y_sl.value = float(app.get("nose_pos_y", 0.0))
+	_app_nose_y_sl.editable = not dis
+	_app_mouth_scale_sl.value = float(app.get("mouth_scale", 1.0))
+	_app_mouth_scale_sl.editable = not dis
+	_app_mouth_y_sl.value = float(app.get("mouth_pos_y", 0.0))
+	_app_mouth_y_sl.editable = not dis
 	_app_blush_check.button_pressed = bool(app.get("show_blush", true))
 	_app_blush_check.disabled = dis
 	_app_bandage_opt.select(int(app.get("bandage_mode", 0)))
 	_app_bandage_opt.disabled = dis
 
-	_select_option_by_text(_app_hair_opt, str(app.get("hair_style", "bob")))
+	_select_option_by_metadata(_app_torso_opt, AthleteAppearanceScript.resolve_modular_torso_id(str(app.get("torso_style", "")), pp.is_goalkeeper()))
+	_app_torso_opt.disabled = dis
+	_select_option_by_metadata(_app_hair_opt, AthleteAppearanceScript.resolve_modular_hair_id(str(app.get("hair_style", "bob"))))
 	_app_hair_opt.disabled = dis
 	_app_hair_base_btn.color = app.get("hair_base_color", Color(0.36, 0.21, 0.12)) as Color
 	_app_hair_base_btn.disabled = dis
@@ -2086,7 +2698,7 @@ func _refresh_appearance_panel(team: TeamPresetScript, pp: PlayerPresetScript) -
 	_app_hair_soft_slider.value = float(app.get("hair_grad_softness", 0.10))
 	_app_hair_soft_slider.editable = not dis
 
-	_select_option_by_text(_app_head_acc_opt, str(app.get("head_accessory", "none")))
+	_select_option_by_metadata(_app_head_acc_opt, AthleteAppearanceScript.resolve_modular_head_acc_id(str(app.get("head_accessory", "none"))))
 	_app_head_acc_opt.disabled = dis
 	_app_head_acc_color.color = app.get("head_accessory_color", Color(0.98, 0.82, 0.16)) as Color
 	_app_head_acc_color.disabled = dis
@@ -2100,7 +2712,7 @@ func _refresh_appearance_panel(team: TeamPresetScript, pp: PlayerPresetScript) -
 	_app_head_scale.value = h_scl.x
 	_app_head_scale.editable = not dis
 
-	_select_option_by_text(_app_face_acc_opt, str(app.get("face_accessory", "none")))
+	_select_option_by_metadata(_app_face_acc_opt, AthleteAppearanceScript.resolve_modular_face_acc_id(str(app.get("face_accessory", "none"))))
 	_app_face_acc_opt.disabled = dis
 	_app_face_acc_color.color = app.get("face_accessory_color", Color(0.18, 0.22, 0.24)) as Color
 	_app_face_acc_color.disabled = dis
@@ -2134,6 +2746,13 @@ func _refresh_appearance_panel(team: TeamPresetScript, pp: PlayerPresetScript) -
 	_app_glove_r_color.color = app.get("right_glove_color", Color(0.98, 0.86, 0.14)) as Color
 	_app_glove_l_color.disabled = dis
 	_app_glove_r_color.disabled = dis
+
+	if _app_cleat_opt != null:
+		_select_option_by_metadata(_app_cleat_opt, AthleteAppearanceScript.resolve_modular_cleat_id(str(app.get("cleat_style", "cleat_classic"))))
+		_app_cleat_opt.disabled = dis
+	if _app_cleat_color != null:
+		_app_cleat_color.color = app.get("cleat_color", Color(0.20, 0.22, 0.28, 1.0)) as Color
+		_app_cleat_color.disabled = dis
 
 	if _preview_stage != null:
 		_preview_stage.update_preview(

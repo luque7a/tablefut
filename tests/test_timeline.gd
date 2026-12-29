@@ -482,3 +482,39 @@ func test_slide_tackle_deflection_and_cooldown_n_plus_2() -> void:
 	var res2: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s2, TurnOrdersScript.new(), r2, false)
 	assert_true(not res2.has_event("slide_tackle_deflection"), "Slide tackle on off-ball player has no collision")
 	assert_approx(s2.get_player(7).position.x, 11.0, "Slider passes freely to (11,6)")
+
+
+func test_diagonal_slide_tackle_arrival_tick_and_contact_radius() -> void:
+	# 1. Diagonal slide arriving right on stationary carrier on final tick MUST deflect
+	var s_diag_arr: MatchStateScript = _make_empty_match(Vector2(10.0, 6.0), 1)
+	s_diag_arr.get_player(1).position = Vector2(10.0, 6.0)
+	s_diag_arr.get_player(7).position = Vector2(11.0, 7.0)
+	var r_arr: TurnOrdersScript = TurnOrdersScript.new()
+	r_arr.team_id = SimConstantsScript.TeamSide.RIGHT
+	r_arr.set_phase1(7, _make_slide(Vector2(10.0, 6.0)))
+	var res_arr: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_diag_arr, TurnOrdersScript.new(), r_arr, false)
+	assert_true(res_arr.has_event("slide_tackle_deflection"), "Diagonal slide reaching stationary carrier deflects ball")
+	assert_true(not s_diag_arr.ball.is_owned(), "Ball becomes loose after diagonal slide deflection")
+
+	# 2. Diagonal slide passing within SLIDE_TACKLE_CONTACT_RADIUS (0.55) of carrier deflects ball
+	var s_diag_near: MatchStateScript = _make_empty_match(Vector2(10.0, 6.0), 1)
+	s_diag_near.get_player(1).position = Vector2(10.0, 6.0)
+	s_diag_near.get_player(7).position = Vector2(11.0, 7.0)
+	var r_near: TurnOrdersScript = TurnOrdersScript.new()
+	r_near.team_id = SimConstantsScript.TeamSide.RIGHT
+	r_near.set_phase1(7, _make_slide(Vector2(10.0, 6.50))) # 0.50 away <= 0.55 contact radius
+	var res_near: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_diag_near, TurnOrdersScript.new(), r_near, false)
+	assert_true(res_near.has_event("slide_tackle_deflection"), "Diagonal slide within 0.55 contact radius deflects carrier's ball")
+
+	# 3. Diagonal slide crossing carrier during wind-up arriving right at target cell deflects on arrival tick
+	var s_wu_arr: MatchStateScript = _make_empty_match(Vector2(10.0, 6.0), 1)
+	s_wu_arr.get_player(1).position = Vector2(10.0, 6.0)
+	s_wu_arr.get_player(7).position = Vector2(11.0, 7.0)
+	var l_wu: TurnOrdersScript = TurnOrdersScript.new()
+	l_wu.team_id = SimConstantsScript.TeamSide.LEFT
+	l_wu.set_phase1(1, _make_move([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 6.0)))
+	var r_wu: TurnOrdersScript = TurnOrdersScript.new()
+	r_wu.team_id = SimConstantsScript.TeamSide.RIGHT
+	r_wu.set_phase1(7, _make_slide(Vector2(10.0, 6.0)))
+	var res_wu: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_wu_arr, l_wu, r_wu, false)
+	assert_true(res_wu.has_event("windup_stolen_slide"), "Diagonal slide steals 0.35s shot wind-up reliably")

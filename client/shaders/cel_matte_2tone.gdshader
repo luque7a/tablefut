@@ -18,8 +18,8 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float ndotl = dot(NORMAL, LIGHT);
-		float term_band = smoothstep(cel_threshold - cel_softness, cel_threshold + cel_softness, ndotl);
-		float cast_band = smoothstep(0.45, 0.55, ATTENUATION);
+		float term_band = step(cel_threshold, ndotl);
+		float cast_band = step(0.5, ATTENUATION);
 		float lit_band = term_band * cast_band;
 
 		vec3 shadow_factor = mix(vec3(1.0), shadow_tint.rgb, shadow_strength);

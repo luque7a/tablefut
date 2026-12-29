@@ -481,8 +481,8 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 	var peer_l: int = int(ctx["peer_l"])
 	var peer_r: int = int(ctx["peer_r"])
 
-	# Turn 1: LEFT waits 35s (uses all 25s turn + 10s from 60s bank -> 50s bank remaining)
-	# RIGHT confirms after 10s (keeps full 60s bank)
+	# Turn 1: LEFT waits 60s (uses all 50s turn + 10s from 120s bank -> 110s bank remaining)
+	# RIGHT confirms after 10s (keeps full 120s bank)
 	server.poll(10.0)
 	var r_ord1: TurnOrdersScript = TurnOrdersScript.new()
 	r_ord1.team_id = SimConstantsScript.TeamSide.RIGHT
@@ -492,11 +492,11 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 		{"orders": ServerProtocolScript.turn_orders_to_dict(r_ord1)},
 		"room_main"
 	))
-	assert_approx(room.get_slot(SimConstantsScript.TeamSide.RIGHT).bank_remaining, 60.0, "RIGHT bank untouched at 10s")
+	assert_approx(room.get_slot(SimConstantsScript.TeamSide.RIGHT).bank_remaining, 120.0, "RIGHT bank untouched at 10s")
 
-	server.poll(25.0) # total 35s elapsed for LEFT
-	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).turn_remaining, 0.0, "LEFT 25s turn clock exhausted")
-	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).bank_remaining, 50.0, "LEFT 60s bank reduced to 50s")
+	server.poll(50.0) # total 60s elapsed for LEFT
+	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).turn_remaining, 0.0, "LEFT 50s turn clock exhausted")
+	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).bank_remaining, 110.0, "LEFT 120s bank reduced to 110s")
 
 	var l_ord1: TurnOrdersScript = TurnOrdersScript.new()
 	l_ord1.team_id = SimConstantsScript.TeamSide.LEFT
@@ -509,7 +509,7 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 	assert_true(_has_msg(server.pop_virtual_messages(peer_l), ServerProtocolScript.MSG_TURN_RESOLVED), "Turn 1 resolved")
 	server.pop_virtual_messages(peer_r)
 
-	# Turn 2: Set up a Throw-in for LEFT and let LEFT time out completely (25s + 50s = 75s) -> minimal auto-kick!
+	# Turn 2: Set up a Throw-in for LEFT and let LEFT time out completely (50s + 110s = 160s) -> minimal auto-kick!
 	MatchRulesScript.setup_throw_in(room.match_state, SimConstantsScript.TeamSide.LEFT, Vector2(11.0, 0.0))
 	var throw_taker_id: int = room.match_state.ball.owner_id
 	assert_true(throw_taker_id >= 0, "Throw-in taker owns ball")
@@ -525,7 +525,7 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 	server.pop_virtual_messages(peer_l)
 	server.pop_virtual_messages(peer_r)
 
-	server.poll(75.5) # LEFT times out (timeout #1)
+	server.poll(160.5) # LEFT times out (timeout #1)
 	var l_t2_msgs: Array[Dictionary] = server.pop_virtual_messages(peer_l)
 	var t2_res: Dictionary = _find_msg(l_t2_msgs, ServerProtocolScript.MSG_TURN_RESOLVED)
 	assert_true(not t2_res.is_empty(), "Turn 2 auto-resolved on set-piece timeout")
@@ -551,7 +551,7 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 		{"orders": ServerProtocolScript.turn_orders_to_dict(r_ord3)},
 		"room_main"
 	))
-	server.poll(25.5) # LEFT bank is 0 -> 25s expires immediately
+	server.poll(50.5) # LEFT bank is 0 -> 50s expires immediately
 	var l_t3_msgs: Array[Dictionary] = server.pop_virtual_messages(peer_l)
 	var r_t3_msgs: Array[Dictionary] = server.pop_virtual_messages(peer_r)
 	var afk_warn: Dictionary = _find_msg(l_t3_msgs, ServerProtocolScript.MSG_AFK_WARNING)
@@ -568,7 +568,7 @@ func test_clocks_25s_plus_60s_bank_set_piece_timeout_and_afk_wo() -> void:
 		{"orders": ServerProtocolScript.turn_orders_to_dict(r_ord4)},
 		"room_main"
 	))
-	server.poll(25.5)
+	server.poll(50.5)
 	var l_t4_msgs: Array[Dictionary] = server.pop_virtual_messages(peer_l)
 	var wo_msg: Dictionary = _find_msg(l_t4_msgs, ServerProtocolScript.MSG_MATCH_FINISHED)
 	assert_true(not wo_msg.is_empty(), "3rd consecutive timeout declares W.O.")
@@ -635,9 +635,9 @@ func test_tech_pause_45s_session_token_reconnect_and_replay_history_snapshot() -
 	assert_approx(float((pause_started["payload"] as Dictionary)["duration_seconds"]), 45.0, "Tech pause is 45s")
 	assert_eq(room.room_state, MatchRoomScript.RoomState.PAUSED_TECH, "Room enters PAUSED_TECH")
 
-	# Poll 30s -> turn clocks MUST remain frozen at 25s during tech pause!
+	# Poll 30s -> turn clocks MUST remain frozen at 50s during tech pause!
 	server.poll(30.0)
-	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).turn_remaining, 25.0, "Turn clock frozen during 45s tech pause")
+	assert_approx(room.get_slot(SimConstantsScript.TeamSide.LEFT).turn_remaining, 50.0, "Turn clock frozen during 45s tech pause")
 	assert_approx(room.get_tech_pause_remaining(), 15.0, "Tech pause remaining = 15s after 30s")
 
 	# Attempt hijack reconnect with wrong token -> rejected!

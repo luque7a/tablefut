@@ -19,6 +19,8 @@ const TurnRecorderScript: GDScript = preload("res://core_sim/turn_recorder.gd")
 const PacketCodecScript: GDScript = preload("res://core_sim/packet_codec.gd")
 const ServerProtocolScript: GDScript = preload("res://server/protocol.gd")
 const TacticalAudioScript: GDScript = preload("res://client/tactical_audio.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+const FuticLogoControlScript: GDScript = preload("res://client/visuals/futic_logo_control.gd")
 
 const PHASE_FADE_IN_SEC: float = 0.18
 const PHASE_FADE_OUT_SEC: float = 0.30
@@ -124,7 +126,8 @@ func build_hud() -> void:
 	_scoreboard_panel.offset_top = 10.0
 	_scoreboard_panel.offset_bottom = 98.0
 	_scoreboard_panel.custom_minimum_size = Vector2(446.0, 0.0)
-	var sb_style: StyleBoxFlat = _make_panel_style(Color(0.08, 0.10, 0.14, 0.88), Color(0.28, 0.36, 0.48, 0.95), 8)
+	_scoreboard_panel.theme = FuticBrandScript.get_theme()
+	var sb_style: StyleBoxFlat = _make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.94), FuticBrandScript.GOLD, 3)
 	_scoreboard_panel.add_theme_stylebox_override("panel", sb_style)
 	add_child(_scoreboard_panel)
 
@@ -182,17 +185,18 @@ func build_hud() -> void:
 	_clock_label.name = "ClockLabel"
 	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_clock_label.add_theme_font_size_override("font_size", 12)
-	_clock_label.text = "Rel: 25s | Bco: 60s"
+	_clock_label.text = "Rel: 50s | Bco: 120s"
 	meta_row.add_child(_clock_label)
 
 	_clock_bar = ProgressBar.new()
 	_clock_bar.name = "ClockProgressBar"
 	_clock_bar.min_value = 0.0
-	_clock_bar.max_value = 25.0
-	_clock_bar.value = 25.0
+	_clock_bar.max_value = 50.0
+	_clock_bar.value = 50.0
 	_clock_bar.show_percentage = false
 	_clock_bar.custom_minimum_size = Vector2(0.0, 8.0)
 	sb_vbox.add_child(_clock_bar)
+	sb_vbox.add_child(FuticBrandScript.create_scarf_bar(2.0))
 
 	# 2. Smooth Phase Transition Banner (Top-Center)
 	_phase_panel = PanelContainer.new()
@@ -205,7 +209,8 @@ func build_hud() -> void:
 	_phase_panel.offset_bottom = 174.0
 	_phase_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_panel.visible = false
-	_phase_style = _make_panel_style(Color(0.07, 0.11, 0.17, 0.92), Color(0.24, 0.62, 1.0, 1.0), 10)
+	_phase_panel.theme = FuticBrandScript.get_theme()
+	_phase_style = _make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.95), FuticBrandScript.GOLD, 3)
 	_phase_panel.add_theme_stylebox_override("panel", _phase_style)
 	add_child(_phase_panel)
 
@@ -235,7 +240,8 @@ func build_hud() -> void:
 	_conn_panel.offset_top = 112.0
 	_conn_panel.offset_bottom = 198.0
 	_conn_panel.visible = false
-	_conn_style = _make_panel_style(Color(0.18, 0.13, 0.05, 0.94), Color(0.95, 0.72, 0.18, 1.0), 8)
+	_conn_panel.theme = FuticBrandScript.get_theme()
+	_conn_style = _make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.95), FuticBrandScript.GOLD, 3)
 	_conn_panel.add_theme_stylebox_override("panel", _conn_style)
 	add_child(_conn_panel)
 
@@ -274,13 +280,23 @@ func build_hud() -> void:
 	_end_overlay.offset_top = -230.0
 	_end_overlay.offset_bottom = 230.0
 	_end_overlay.visible = false
-	var end_style: StyleBoxFlat = _make_panel_style(Color(0.07, 0.09, 0.13, 0.96), Color(0.92, 0.78, 0.24, 1.0), 12)
+	_end_overlay.theme = FuticBrandScript.get_theme()
+	var end_style: StyleBoxFlat = _make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.GOLD, 3)
 	_end_overlay.add_theme_stylebox_override("panel", end_style)
 	add_child(_end_overlay)
 
 	var e_vbox: VBoxContainer = VBoxContainer.new()
 	e_vbox.add_theme_constant_override("separation", 10)
 	_end_overlay.add_child(e_vbox)
+
+	var end_logo: FuticLogoControlScript = FuticLogoControlScript.new(
+		FuticLogoControlScript.Mode.SYMBOL,
+		FuticBrandScript.CHALK,
+		FuticBrandScript.GOLD
+	)
+	end_logo.custom_minimum_size = Vector2(62.0, 44.0)
+	end_logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	e_vbox.add_child(end_logo)
 
 	_end_headline_label = Label.new()
 	_end_headline_label.name = "EndHeadlineLabel"
@@ -313,6 +329,7 @@ func build_hud() -> void:
 	_btn_rematch.name = "RematchButton"
 	_btn_rematch.text = "Revanche"
 	_btn_rematch.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_primary_cta(_btn_rematch, 16, 6)
 	_btn_rematch.pressed.connect(func() -> void: rematch_requested.emit())
 	btn_row.add_child(_btn_rematch)
 
@@ -332,6 +349,7 @@ func build_hud() -> void:
 		close_end_screen_requested.emit()
 	)
 	btn_row.add_child(btn_close)
+	e_vbox.add_child(FuticBrandScript.create_scarf_bar(3.0))
 
 
 # ------------------------------------------------------------------------------
@@ -376,14 +394,19 @@ func update_clocks(
 	turn_remaining: float,
 	bank_remaining: float,
 	is_planning: bool = true,
-	turn_max: float = 25.0
+	turn_max: float = 50.0,
+	bank_max: float = 120.0
 ) -> void:
 	build_hud()
 	var t_clamped: float = maxf(0.0, turn_remaining)
 	var b_clamped: float = maxf(0.0, bank_remaining)
+	var using_bank: bool = (t_clamped <= 0.0 and b_clamped > 0.0)
 	if _clock_label != null:
-		_clock_label.text = "Rel: %ds | Bco: %ds" % [int(ceil(t_clamped)), int(ceil(b_clamped))]
-		var active_rem: float = t_clamped if t_clamped > 0.0 else b_clamped
+		if using_bank:
+			_clock_label.text = "Banco: %ds (Turno 0s)" % int(ceil(b_clamped))
+		else:
+			_clock_label.text = "Rel: %ds | Bco: %ds" % [int(ceil(t_clamped)), int(ceil(b_clamped))]
+		var active_rem: float = b_clamped if using_bank else t_clamped
 		if not is_planning:
 			_clock_label.modulate = Color(0.75, 0.82, 0.90, 1.0)
 		elif active_rem <= 5.0:
@@ -394,8 +417,12 @@ func update_clocks(
 			_clock_label.modulate = Color(0.94, 0.96, 1.0, 1.0)
 
 	if _clock_bar != null:
-		_clock_bar.max_value = maxf(1.0, turn_max)
-		_clock_bar.value = clampf(t_clamped, 0.0, _clock_bar.max_value)
+		if using_bank:
+			_clock_bar.max_value = maxf(1.0, bank_max)
+			_clock_bar.value = clampf(b_clamped, 0.0, _clock_bar.max_value)
+		else:
+			_clock_bar.max_value = maxf(1.0, turn_max)
+			_clock_bar.value = clampf(t_clamped, 0.0, _clock_bar.max_value)
 
 	if _audio != null:
 		_audio.update_turn_clock(t_clamped, b_clamped, is_planning)
@@ -496,7 +523,7 @@ func handle_server_message(msg: Dictionary) -> void:
 		ServerProtocolScript.MSG_MATCH_STARTED:
 			reset_stats()
 			hide_match_finished()
-			show_phase_transition("INÍCIO DA PARTIDA", "Kickoff — Planejamento Simultâneo", Color(0.24, 0.78, 0.42))
+			show_phase_transition("INÍCIO DA PARTIDA", "Kickoff — Planejamento Simultâneo", FuticBrandScript.FIELD)
 			if _audio != null:
 				_audio.on_match_whistle("kickoff")
 		ServerProtocolScript.MSG_TURN_RESOLVED:
@@ -508,7 +535,7 @@ func handle_server_message(msg: Dictionary) -> void:
 				if pkt_dict is Dictionary and not (pkt_dict as Dictionary).is_empty():
 					record_turn_packet_dict(pkt_dict as Dictionary)
 			var turn_num: int = int(payload.get("turn_number", 1))
-			show_phase_transition("RESOLUÇÃO", "Turno %d em execução" % turn_num, Color(0.32, 0.68, 1.0), 1.2)
+			show_phase_transition("RESOLUÇÃO", "Turno %d em execução" % turn_num, FuticBrandScript.GOLD, 1.2)
 		ServerProtocolScript.MSG_TECH_PAUSE_STARTED:
 			var paused_team: int = int(payload.get("team_id", 0))
 			_pause_remaining = float(payload.get("tech_pause_remaining", payload.get("duration_seconds", 45.0)))

@@ -26,6 +26,8 @@ const AttributeFormulasScript: GDScript = preload("res://core_sim/attribute_form
 
 @export var skills: Array[String] = []
 @export var kickoff_position: Vector2i = Vector2i.ZERO
+@export var kickoff_attack_position: Vector2i = Vector2i(-1, -1)
+@export var kickoff_defense_position: Vector2i = Vector2i(-1, -1)
 @export var corner_attack_position: Vector2i = Vector2i.ZERO
 @export var corner_defense_position: Vector2i = Vector2i.ZERO
 @export var appearance: Dictionary = {}
@@ -85,6 +87,8 @@ func duplicate_preset() -> Resource:
 	skills_copy.assign(skills)
 	copy.set("skills", skills_copy)
 	copy.set("kickoff_position", kickoff_position)
+	copy.set("kickoff_attack_position", kickoff_attack_position)
+	copy.set("kickoff_defense_position", kickoff_defense_position)
 	copy.set("corner_attack_position", corner_attack_position)
 	copy.set("corner_defense_position", corner_defense_position)
 	copy.set("appearance", appearance.duplicate(true))

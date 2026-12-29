@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Regras do logo</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&amp;display=swap"><style>body{margin:0}</style></helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 64px; background: #f2efe6; color: #0e2a22; font-family: Archivo, sans-serif; display: flex; flex-direction: column; gap: 40px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="m" viewBox="0 0 200 200"><path d="M92 28A64 64 0 0 0 92 156M108 44A64 64 0 0 1 108 172" fill="none" stroke="currentColor" stroke-width="26"></path><path d="M100 78L122 100L100 122L78 100Z" fill="currentColor"></path></symbol></svg>
+<h1 style="margin: 0; font-size: 40px; font-stretch: 125%">01 · Uso do logo</h1>
+<div style="display: flex; gap: 64px; align-items: center">
+<div style="width: 360px; height: 360px; border: 2px dashed #98743a; display: flex; align-items: center; justify-content: center"><svg width="270" height="270" role="img" aria-label="Área de proteção do símbolo"><use href="#m"></use></svg></div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 24px; font-size: 20px; line-height: 1.5">
+<div><strong>Área de proteção.</strong> Margem livre de 1X em todos os lados, onde X é a largura do losango.</div>
+<div><strong>Tamanho mínimo.</strong> Símbolo: 16 px na tela, 6 mm no impresso. Assinatura horizontal: 96 px de largura, 25 mm no impresso.</div>
+<div><strong>Uma cor por vez.</strong> Sobre verde, creme com losango dourado. Sobre creme ou dourado, verde.</div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; font-size: 18px; text-align: center">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 0; background: #e6e1d3"><svg width="120" height="120" aria-hidden="true" style="transform: scaleX(1.4)"><use href="#m"></use></svg>✕ Não esticar</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 0; background: #e6e1d3"><svg width="120" height="120" aria-hidden="true" style="transform: rotate(45deg)"><use href="#m"></use></svg>✕ Não girar</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 0; background: #e6e1d3"><svg width="120" height="120" aria-hidden="true" style="color: #7a3fb0"><use href="#m"></use></svg>✕ Não recolorir</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 0; background: #e6e1d3"><svg width="120" height="120" aria-hidden="true" style="filter: drop-shadow(8px 10px 4px #777)"><use href="#m"></use></svg>✕ Sem sombras</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

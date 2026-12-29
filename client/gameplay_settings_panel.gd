@@ -10,6 +10,7 @@ signal nickname_changed(new_nick: String)
 
 const GameSettingsScript: GDScript = preload("res://client/game_settings.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 
 var _ui_built: bool = false
 var _syncing: bool = false
@@ -36,15 +37,7 @@ func _ready() -> void:
 
 func _make_section_card(parent: VBoxContainer, heading: String) -> VBoxContainer:
 	var card: PanelContainer = PanelContainer.new()
-	var st: StyleBoxFlat = StyleBoxFlat.new()
-	st.bg_color = Color(0.09, 0.13, 0.20, 0.94)
-	st.border_color = Color(0.22, 0.36, 0.54, 0.85)
-	st.set_border_width_all(1)
-	st.set_corner_radius_all(10)
-	st.content_margin_left = 14
-	st.content_margin_right = 14
-	st.content_margin_top = 12
-	st.content_margin_bottom = 12
+	var st: StyleBoxFlat = FuticBrandScript.make_panel_style(Color(FuticBrandScript.NIGHT_TURF_CARD, 0.96), FuticBrandScript.BRONZE, 1, 3, 14, 12)
 	card.add_theme_stylebox_override("panel", st)
 	parent.add_child(card)
 
@@ -55,7 +48,7 @@ func _make_section_card(parent: VBoxContainer, heading: String) -> VBoxContainer
 	var hdr: Label = Label.new()
 	hdr.text = heading
 	hdr.add_theme_font_size_override("font_size", 14)
-	hdr.modulate = Color(0.86, 0.92, 1.0, 1.0)
+	hdr.modulate = FuticBrandScript.GOLD
 	inner.add_child(hdr)
 	return inner
 
@@ -68,6 +61,7 @@ func build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
+	theme = FuticBrandScript.get_theme()
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "GameplaySettingsScroll"
@@ -85,14 +79,14 @@ func build_ui() -> void:
 	title_lbl.name = "GameplaySettingsTitle"
 	title_lbl.text = "Regras & Preferências de Gameplay"
 	title_lbl.add_theme_font_size_override("font_size", 18)
-	title_lbl.modulate = Color(0.95, 0.88, 0.55, 1.0)
+	title_lbl.modulate = FuticBrandScript.GOLD
 	box.add_child(title_lbl)
 
 	_prematch_note = Label.new()
 	_prematch_note.name = "PreMatchLockedNote"
 	_prematch_note.text = "Regras de partida e apelido só podem ser alterados no Menu Principal."
 	_prematch_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_prematch_note.modulate = Color(1.0, 0.82, 0.42, 1.0)
+	_prematch_note.modulate = FuticBrandScript.GOLD
 	_prematch_note.visible = _in_match_mode
 	box.add_child(_prematch_note)
 
@@ -149,7 +143,7 @@ func build_ui() -> void:
 
 	_bot_clocks_check = CheckBox.new()
 	_bot_clocks_check.name = "BotClocksCheckBox"
-	_bot_clocks_check.text = "Ativar relógios de turno (25s + 60s reserva) contra Bot"
+	_bot_clocks_check.text = "Ativar relógios de turno (50s + 120s reserva) contra Bot"
 	_bot_clocks_check.custom_minimum_size = Vector2(0.0, 32.0)
 	_bot_clocks_check.focus_mode = Control.FOCUS_NONE
 	_bot_clocks_check.toggled.connect(func(pressed: bool) -> void: _on_gameplay_changed("bot_clocks_enabled", pressed))

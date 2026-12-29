@@ -12,6 +12,8 @@ const MatchRoomScript: GDScript = preload("res://server/match_room.gd")
 const WsServerScript: GDScript = preload("res://server/ws_server.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
 const NetClientScript: GDScript = preload("res://client/net_client.gd")
+const LocalHostManagerScript: GDScript = preload("res://client/local_host_manager.gd")
+const CloudflaredTunnelScript: GDScript = preload("res://client/cloudflared_tunnel.gd")
 const WebPlatformBridgeScript: GDScript = preload("res://client/web_platform_bridge.gd")
 const GreyboxMatchScript: GDScript = preload("res://client/greybox_match.gd")
 
@@ -356,6 +358,39 @@ func test_greybox_match_online_pvp_ui_and_zero_enet() -> void:
 	match_node.open_multiplayer_lobby()
 	assert_true(match_node.multiplayer_lobby.visible, "MultiplayerLobby opens")
 
+	# Verify unified Multiplayer branching hub and doubled clock presets
+	var hub: Control = match_node.multiplayer_lobby.find_child("MultiplayerModeHub", true, false) as Control
+	var b_1v1: Button = match_node.multiplayer_lobby.find_child("Branch1v1Button", true, false) as Button
+	var b_coop: Button = match_node.multiplayer_lobby.find_child("BranchTeamCoopButton", true, false) as Button
+	var entry_box: Control = match_node.multiplayer_lobby.find_child("LobbyEntryBox", true, false) as Control
+	assert_true(hub != null and hub.visible, "MultiplayerLobby opens on branching mode hub")
+	assert_true(entry_box != null and not entry_box.visible, "1v1 entry hidden until branch chosen")
+	var coop_emitted: Array[int] = [0]
+	match_node.multiplayer_lobby.team_coop_mode_requested.connect(func() -> void: coop_emitted[0] += 1)
+	assert_true(b_coop != null, "BranchTeamCoopButton exists")
+	b_coop.pressed.emit()
+	assert_eq(coop_emitted[0], 1, "BranchTeamCoopButton emits team_coop_mode_requested")
+	assert_true(b_1v1 != null, "Branch1v1Button exists")
+	b_1v1.pressed.emit()
+	assert_true(entry_box.visible and not hub.visible, "Branch1v1Button reveals 1v1 entry box")
+
+	var clk_opt: OptionButton = match_node.multiplayer_lobby.find_child("ClockPresetOption", true, false) as OptionButton
+	assert_true(clk_opt != null, "ClockPresetOption exists")
+	clk_opt.select(1)
+	var r1: Dictionary = match_node.multiplayer_lobby.get_selected_rules()
+	assert_approx(float(r1["turn_time_seconds"]), 50.0, "Ranked turn time doubled to 50s")
+	assert_approx(float(r1["bank_time_seconds"]), 120.0, "Ranked bank time doubled to 120s")
+	clk_opt.select(2)
+	var r2: Dictionary = match_node.multiplayer_lobby.get_selected_rules()
+	assert_approx(float(r2["turn_time_seconds"]), 90.0, "Relaxed turn time doubled to 90s")
+	assert_approx(float(r2["bank_time_seconds"]), 120.0, "Relaxed bank time doubled to 120s")
+	clk_opt.select(3)
+	var r3: Dictionary = match_node.multiplayer_lobby.get_selected_rules()
+	assert_approx(float(r3["turn_time_seconds"]), 30.0, "Fast turn time doubled to 30s")
+	assert_approx(float(r3["bank_time_seconds"]), 60.0, "Fast bank time doubled to 60s")
+	match_node.team_lobby_ui.visible = false
+	match_node.multiplayer_lobby.visible = true
+
 	var lp: TeamPresetScript = _make_valid_left_preset("AzulUI")
 	var rp: TeamPresetScript = _make_valid_left_preset("RubroUI")
 	var st: MatchStateScript = MatchStateScript.create_from_presets(lp, rp, 15, SimConstantsScript.TeamSide.RIGHT)
@@ -396,3 +431,177 @@ func test_greybox_match_online_pvp_ui_and_zero_enet() -> void:
 	assert_true(match_node.multiplayer_lobby.visible, "Rematch reopens lobby in same room")
 
 	match_node.free()
+
+
+func test_local_host_port_conflict_and_netclient_fallback_and_ping() -> void:
+	# 1. Occupy 127.0.0.1:19850 and 0.0.0.0:19851; LocalHostManager must skip BOTH and bind 19852.
+	var blocker_lo: TCPServer = TCPServer.new()
+	var blocker_any: TCPServer = TCPServer.new()
+	assert_eq(blocker_lo.listen(19850, "127.0.0.1"), OK, "Blocker 1 listening on 127.0.0.1:19850")
+	assert_eq(blocker_any.listen(19851, "0.0.0.0"), OK, "Blocker 2 listening on 0.0.0.0:19851")
+
+	var lhm: LocalHostManagerScript = LocalHostManagerScript.new()
+	var start_res: Dictionary = lhm.start_host(false, true, 19850)
+	assert_true(bool(start_res.get("ok", false)), "LocalHostManager starts despite conflicting ports")
+	assert_eq(lhm.active_port, 19852, "LocalHostManager skipped both 19850 (127.0.0.1) and 19851 (0.0.0.0)")
+
+	var client: NetClientScript = NetClientScript.new()
+	var inbox: Array[Dictionary] = []
+	client.message_received.connect(func(m: Dictionary) -> void: inbox.append(m))
+	assert_true(bool(client.connect_to_server(lhm.local_ws_url).get("ok", false)), "Client connects to 19852")
+	_pump(lhm.ws_server, [client], 60, 0.01)
+	assert_true(client.is_socket_open(), "Client WebSocket open on port 19852")
+
+	# 2. Pre-room MSG_PING returns MSG_PONG without ERR_ROOM_NOT_FOUND
+	_clear_inbox(inbox)
+	client.send_message(ServerProtocolScript.MSG_PING, {"client_time": Time.get_ticks_msec()})
+	_pump(lhm.ws_server, [client], 30, 0.01)
+	assert_true(_has_msg(inbox, ServerProtocolScript.MSG_PONG), "WsServer replies MSG_PONG before joining a room")
+	assert_true(not _has_msg(inbox, ServerProtocolScript.MSG_ERROR), "Pre-room MSG_PING emits zero MSG_ERROR")
+
+	# Verify private room creation succeeds on the clean port
+	_clear_inbox(inbox)
+	client.send_message(ServerProtocolScript.MSG_CREATE_PRIVATE_ROOM, {
+		"player_uid": "uid_port_test",
+		"display_name": "HostPort",
+		"rules": {"turns_per_half": 5, "clocks_enabled": false},
+	})
+	_pump(lhm.ws_server, [client], 40, 0.01)
+	assert_true(_has_msg(inbox, ServerProtocolScript.MSG_PRIVATE_ROOM_CREATED), "Room created cleanly on non-conflicting port")
+
+	client.disconnect_from_server(true)
+	blocker_lo.stop()
+	blocker_any.stop()
+
+	# 3. Immediate TCP disconnect before WS handshake reports URL and close code (not bare 'Conexão encerrada.')
+	var drop_srv: TCPServer = TCPServer.new()
+	assert_eq(drop_srv.listen(19858, "127.0.0.1"), OK, "Drop server listening on 127.0.0.1:19858")
+	var fail_client: NetClientScript = NetClientScript.new()
+	var fail_reasons: Array[String] = []
+	fail_client.disconnected.connect(func(reason: String, _wr: bool) -> void: fail_reasons.append(reason))
+	fail_client.connect_to_server("ws://127.0.0.1:19858")
+	for _i: int in range(60):
+		while drop_srv.is_connection_available():
+			var tcp: StreamPeerTCP = drop_srv.take_connection()
+			if tcp != null:
+				tcp.disconnect_from_host()
+		fail_client.poll(0.05)
+		if not fail_reasons.is_empty():
+			break
+		OS.delay_msec(5)
+	drop_srv.stop()
+	assert_true(not fail_reasons.is_empty(), "Dropped handshake emits disconnected signal")
+	if not fail_reasons.is_empty():
+		assert_true(fail_reasons[0].find("19858") != -1, "Diagnostic reason includes target URL/port")
+		assert_true(
+			fail_reasons[0].find("código") != -1 or fail_reasons[0].find("Tempo esgotado") != -1,
+			"Diagnostic reason includes close code or timeout"
+		)
+	fail_client.disconnect_from_server(true)
+
+	# 4. Stalled STATE_CONNECTING timeout against unreachable loopback port recovers via local WsServer fallback
+	var fb_client: NetClientScript = NetClientScript.new()
+	var fb_inbox: Array[Dictionary] = []
+	var fb_connected: Array[bool] = [false]
+	fb_client.connected.connect(func() -> void: fb_connected[0] = true)
+	fb_client.message_received.connect(func(m: Dictionary) -> void: fb_inbox.append(m))
+	fb_client.connect_to_server("ws://127.0.0.1:19859", false, lhm.ws_server)
+	for _i: int in range(15):
+		lhm.ws_server.poll(0.25)
+		fb_client.poll(0.25)
+		if fb_connected[0]:
+			break
+	assert_true(fb_connected[0], "NetClient recovered via local WsServer fallback")
+	assert_true(fb_client.is_socket_open(), "Fallback bridge reports socket open")
+
+	fb_client.send_message(ServerProtocolScript.MSG_CREATE_TEAM_ROOM, {
+		"player_uid": "uid_fb_test",
+		"display_name": "HostFB",
+		"rules": {"turns_per_half": 5, "clocks_enabled": false},
+	})
+	_pump(lhm.ws_server, [fb_client], 20, 0.01)
+	assert_true(_has_msg(fb_inbox, ServerProtocolScript.MSG_TEAM_ROOM_CREATED), "TEAM_COOP room created over fallback bridge")
+
+	fb_client.disconnect_from_server(true)
+	client.free()
+	fail_client.free()
+	fb_client.free()
+	lhm.stop_host()
+	lhm.free()
+
+
+func test_greybox_match_recreate_room_no_spurious_disconnect() -> void:
+	var match_node: GreyboxMatchScript = GreyboxMatchScript.new()
+	match_node._build_nodes()
+	match_node.player_profile = PlayerProfileLocalScript.new()
+	match_node.open_multiplayer_lobby()
+
+	var disc_reasons: Array[String] = []
+	match_node.net_client.disconnected.connect(func(r: String, _wr: bool) -> void: disc_reasons.append(r))
+
+	# Create first 1v1 LAN room
+	match_node._on_lobby_host_room_requested({"mode": 1, "rules": {"turns_per_half": 5, "clocks_enabled": false}})
+	_pump(match_node.local_host_manager.ws_server, [match_node.net_client], 60, 0.01)
+	var first_code: String = match_node._online_room_code
+	assert_eq(first_code.length(), 6, "First 1v1 LAN room created")
+
+	# Immediately create a second room without leaving first
+	match_node._on_lobby_host_room_requested({"mode": 1, "rules": {"turns_per_half": 10, "clocks_enabled": true}})
+	_pump(match_node.local_host_manager.ws_server, [match_node.net_client], 60, 0.01)
+	assert_eq(match_node._online_room_code.length(), 6, "Second 1v1 LAN room created cleanly")
+	assert_true(disc_reasons.is_empty(), "No spurious disconnected signal emitted on recreate")
+	assert_true(match_node.multiplayer_lobby._status_label.text.find("Desconectado") == -1, "Lobby status does not show Desconectado")
+
+	match_node._leave_online_room_and_cleanup(true)
+	match_node.free()
+
+
+func test_tunnel_url_parser_and_dns_host_and_vpn_ip_helpers() -> void:
+	# 0. serveo.net log extraction
+	var serveo_log: String = "Forwarding HTTP traffic from https://abc123-189-29-145-246.serveousercontent.com\n"
+	assert_eq(
+		CloudflaredTunnelScript.extract_wss_url_from_log(serveo_log, CloudflaredTunnelScript.PROVIDER_OPENSSH_SERVEO),
+		"wss://abc123-189-29-145-246.serveousercontent.com",
+		"Extracts wss://*.serveousercontent.com from serveo.net log"
+	)
+
+	# 1. localhost.run JSON log extraction
+	var lhr_log: String = '{"type":"run.localhost.tunnel.registered","data":{"address":"abc123.app.lhr.life","message":"tunneled https://abc123.app.lhr.life"}}'
+	assert_eq(
+		CloudflaredTunnelScript.extract_wss_url_from_log(lhr_log, CloudflaredTunnelScript.PROVIDER_OPENSSH_LHR),
+		"wss://abc123.app.lhr.life",
+		"Extracts wss://*.app.lhr.life from localhost.run JSON log"
+	)
+
+	# 2. cloudflared log BEFORE Registered tunnel connection must return empty
+	var cf_pre: String = '{"message":"| https://demo-words.trycloudflare.com |"}'
+	assert_eq(
+		CloudflaredTunnelScript.extract_wss_url_from_log(cf_pre, CloudflaredTunnelScript.PROVIDER_CLOUDFLARED),
+		"",
+		"Does not return cloudflared URL before Registered tunnel connection"
+	)
+
+	# 3. cloudflared log AFTER Registered tunnel connection returns wss://
+	var cf_post: String = cf_pre + '\n{"message":"Registered tunnel connection"}'
+	assert_eq(
+		CloudflaredTunnelScript.extract_wss_url_from_log(cf_post, CloudflaredTunnelScript.PROVIDER_CLOUDFLARED),
+		"wss://demo-words.trycloudflare.com",
+		"Returns cloudflared wss:// URL once registered"
+	)
+
+	# 4. NetClient._extract_host_from_ws_url
+	assert_eq(NetClientScript._extract_host_from_ws_url("wss://foo.app.lhr.life"), "foo.app.lhr.life", "Extracts host from bare wss:// URL")
+	assert_eq(NetClientScript._extract_host_from_ws_url("wss://host.example.com:8443/path"), "host.example.com", "Extracts host stripping port and path")
+	assert_eq(NetClientScript._extract_host_from_ws_url("ws://26.78.71.43:7777"), "26.78.71.43", "Extracts IPv4 host from ws:// URL")
+
+	# 5. LocalHostManager.is_private_or_vpn_ipv4
+	assert_true(LocalHostManagerScript.is_private_or_vpn_ipv4("192.168.0.143"), "192.168.x.x accepted")
+	assert_true(LocalHostManagerScript.is_private_or_vpn_ipv4("26.78.71.43"), "26.x.x.x Radmin VPN accepted")
+	assert_true(LocalHostManagerScript.is_private_or_vpn_ipv4("100.80.1.2"), "100.64-127.x.x Tailscale accepted")
+	assert_true(LocalHostManagerScript.is_private_or_vpn_ipv4("10.0.0.5"), "10.x.x.x accepted")
+	assert_true(LocalHostManagerScript.is_private_or_vpn_ipv4("172.20.0.1"), "172.16-31.x.x accepted")
+	assert_true(not LocalHostManagerScript.is_private_or_vpn_ipv4("127.0.0.1"), "127.0.0.1 rejected")
+	assert_true(not LocalHostManagerScript.is_private_or_vpn_ipv4("169.254.1.1"), "169.254.x.x rejected")
+	assert_true(not LocalHostManagerScript.is_private_or_vpn_ipv4("8.8.8.8"), "8.8.8.8 rejected")
+	assert_true(not LocalHostManagerScript.is_private_or_vpn_ipv4("172.32.0.1"), "172.32.x.x rejected")
+	assert_true(not LocalHostManagerScript.is_private_or_vpn_ipv4("100.128.0.1"), "100.128.x.x rejected")

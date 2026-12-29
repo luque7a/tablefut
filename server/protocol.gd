@@ -36,6 +36,15 @@ const MSG_UPDATE_PRIVATE_RULES: String = "update_private_rules"
 const MSG_PLAYBACK_ACK: String = "playback_ack"
 const MSG_FORFEIT_MATCH: String = "forfeit_match"
 const MSG_REQUEST_REMATCH: String = "request_rematch"
+const MSG_CREATE_TEAM_ROOM: String = "create_team_room"
+const MSG_JOIN_TEAM_ROOM: String = "join_team_room"
+const MSG_TEAM_SWITCH_SIDE: String = "team_switch_side"
+const MSG_TEAM_SWAP_ATHLETES: String = "team_swap_athletes"
+const MSG_TEAM_TOGGLE_SHARED_GK: String = "team_toggle_shared_gk"
+const MSG_TEAM_LOCK_PRESET: String = "team_lock_preset"
+const MSG_TEAM_DRAFT_UPDATE: String = "team_draft_update"
+const MSG_TEAM_TOGGLE_READY: String = "team_toggle_ready"
+const MSG_TEAM_RECONNECT: String = "team_reconnect"
 
 # Sandbox-only (LocalMatchHost)
 const MSG_SANDBOX_SET_POSITIONS: String = "sandbox_set_positions"
@@ -80,6 +89,11 @@ const MSG_PLANNING_STARTED: String = "planning_started"
 const MSG_CLOCK_SYNC: String = "clock_sync"
 const MSG_REMATCH_STATUS: String = "rematch_status"
 const MSG_REMATCH_STARTED: String = "rematch_started"
+const MSG_TEAM_ROOM_CREATED: String = "team_room_created"
+const MSG_TEAM_ROOM_JOINED: String = "team_room_joined"
+const MSG_TEAM_LOBBY_STATE: String = "team_lobby_state"
+const MSG_OWNERSHIP_UPDATED: String = "ownership_updated"
+const MSG_TEAM_READY_STATE: String = "team_ready_state"
 
 # ------------------------------------------------------------------------------
 # Server-Side Error Codes
@@ -108,6 +122,10 @@ const ERR_NOT_IN_QUEUE: String = "ERR_NOT_IN_QUEUE"
 const ERR_PRIVATE_ROOM_NOT_FOUND: String = "ERR_PRIVATE_ROOM_NOT_FOUND"
 const ERR_PRIVATE_ROOM_FULL: String = "ERR_PRIVATE_ROOM_FULL"
 const ERR_NOT_HOST: String = "ERR_NOT_HOST"
+const ERR_NOT_ATHLETE_OWNER: String = "ERR_NOT_ATHLETE_OWNER"
+const ERR_NOT_TEAM_CAPTAIN: String = "ERR_NOT_TEAM_CAPTAIN"
+const ERR_TEAM_FULL: String = "ERR_TEAM_FULL"
+const ERR_TEAM_EMPTY: String = "ERR_TEAM_EMPTY"
 
 
 static func make_message(

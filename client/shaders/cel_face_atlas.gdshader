@@ -5,7 +5,7 @@ uniform vec4 skin_color : source_color = vec4(0.95, 0.78, 0.64, 1.0);
 uniform vec4 blush_color : source_color = vec4(0.95, 0.54, 0.48, 0.65);
 uniform bool show_blush = true;
 
-uniform sampler2D face_atlas : source_color, filter_linear, repeat_disable;
+uniform sampler2D face_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform int expression_id = 0;       // Col: 0=neutral, 1=focused, 2=slide, 3=save, 4=goal
 uniform int face_style = 0;          // Row: 0=round, 1=sharp_brows, 2=cheerful, 3=lashes
 uniform float atlas_cols = 5.0;
@@ -97,8 +97,8 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float ndotl = dot(NORMAL, LIGHT);
-		float term_band = smoothstep(cel_threshold - cel_softness, cel_threshold + cel_softness, ndotl);
-		float cast_band = smoothstep(0.45, 0.55, ATTENUATION);
+		float term_band = step(cel_threshold, ndotl);
+		float cast_band = step(0.5, ATTENUATION);
 		float lit_band = term_band * cast_band;
 
 		vec3 shadow_factor = mix(vec3(1.0), shadow_tint.rgb, shadow_strength);

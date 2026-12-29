@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cores e tipografia</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&amp;display=swap"><style>body{margin:0}</style></helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 64px; background: #f2efe6; color: #0e2a22; font-family: Archivo, sans-serif; display: flex; flex-direction: column; gap: 32px">
+<h1 style="margin: 0; font-size: 40px; font-stretch: 125%">02 · Cores e tipografia</h1>
+<div style="display: flex; height: 260px; font-size: 16px; line-height: 1.6">
+<div style="flex: 5; background: #0e2a22; color: #f2efe6; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end"><strong>Gramado noturno</strong>#0E2A22 · base</div>
+<div style="flex: 3; background: #e6e1d3; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end"><strong>Cal</strong>#F2EFE6 · texto e fundo</div>
+<div style="flex: 1.5; background: #c9a45c; padding: 24px 12px; display: flex; flex-direction: column; justify-content: flex-end"><strong>Ouro</strong>#C9A45C</div>
+<div style="flex: 1.5; background: #98743a; color: #000000; padding: 24px 12px; display: flex; flex-direction: column; justify-content: flex-end"><strong>Bronze</strong>#98743A</div>
+</div>
+<div style="display: flex; gap: 16px; font-size: 16px; color: #f2efe6">
+<div style="flex: 1; background: #2f6b52; padding: 20px 24px"><strong>Campo</strong> #2F6B52 · jogada disponível</div>
+<div style="flex: 1; background: #a5462f; padding: 20px 24px"><strong>Alerta</strong> #A5462F · adversário e risco</div>
+</div>
+<div style="display: flex; gap: 64px; align-items: flex-start; padding-top: 16px">
+<div style="font-size: 200px; line-height: 1; font-weight: 600; font-stretch: 125%">Aa</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 16px">
+<div style="font-size: 16px">Archivo, uma só família (Google Fonts)</div>
+<div style="font-size: 44px; font-weight: 700; font-stretch: 125%">TÍTULO 700 EXPANDIDO</div>
+<div style="font-size: 24px; font-weight: 600">Subtítulo 600: Escolha sua formação</div>
+<div style="font-size: 18px; line-height: 1.5">Texto 400: cada turno permite uma decisão. Leia o campo, antecipe o adversário e mova.</div>
+<div style="font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: 4px">0123456789 · 45:00</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@ signal tutorial_requested(lesson_number: int)
 signal sandbox_requested()
 signal customize_requested()
 signal multiplayer_requested()
+signal team_coop_requested()
 signal reconnect_session_requested()
 signal quit_requested()
 signal launch_bot_with_preset_requested(preset: TeamPresetScript)
@@ -27,6 +28,8 @@ const GameplaySettingsPanelScript: GDScript = preload("res://client/gameplay_set
 const CustomizationMenuScript: GDScript = preload("res://client/customization_menu.gd")
 const GameSettingsScript: GDScript = preload("res://client/game_settings.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+const FuticLogoControlScript: GDScript = preload("res://client/visuals/futic_logo_control.gd")
 
 var _ui_built: bool = false
 var _use_embedded_customizer: bool = true
@@ -52,6 +55,7 @@ var _tutorial_buttons: Array[Button] = []
 var _sandbox_btn: Button = null
 var _customize_btn: Button = null
 var _multiplayer_btn: Button = null
+var _team_coop_btn: Button = null
 var _reconnect_btn: Button = null
 
 # Customize tab
@@ -92,10 +96,11 @@ func build_ui() -> void:
 	offset_right = 0.0
 	offset_bottom = 0.0
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = FuticBrandScript.get_theme()
 
 	_backdrop = ColorRect.new()
 	_backdrop.name = "MenuBackdrop"
-	_backdrop.color = Color(0.03, 0.06, 0.10, 0.36)
+	_backdrop.color = Color(FuticBrandScript.NIGHT_TURF, 0.42)
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_backdrop.offset_left = 0.0
 	_backdrop.offset_top = 0.0
@@ -136,8 +141,8 @@ func _build_top_nav_bar(parent: VBoxContainer) -> void:
 	_top_bar.name = "MainMenuTopBar"
 	_top_bar.custom_minimum_size = Vector2(0.0, 54.0)
 	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
-	bar_style.bg_color = Color(0.06, 0.09, 0.14, 0.94)
-	bar_style.border_color = Color(0.24, 0.58, 0.96, 0.85)
+	bar_style.bg_color = Color(FuticBrandScript.NIGHT_TURF, 0.96)
+	bar_style.border_color = FuticBrandScript.GOLD
 	bar_style.border_width_bottom = 2
 	bar_style.content_margin_left = 18
 	bar_style.content_margin_right = 18
@@ -151,12 +156,22 @@ func _build_top_nav_bar(parent: VBoxContainer) -> void:
 	hbox.add_theme_constant_override("separation", 10)
 	_top_bar.add_child(hbox)
 
+	var top_logo: FuticLogoControlScript = FuticLogoControlScript.new(
+		FuticLogoControlScript.Mode.SYMBOL,
+		FuticBrandScript.CHALK,
+		FuticBrandScript.GOLD
+	)
+	top_logo.name = "TopBarFuticLogo"
+	top_logo.custom_minimum_size = Vector2(40.0, 28.0)
+	top_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hbox.add_child(top_logo)
+
 	var brand_lbl: Label = Label.new()
 	brand_lbl.name = "MenuTitleLabel"
-	brand_lbl.text = "TABLETOP SOCCER"
+	brand_lbl.text = FuticBrandScript.BRAND_NAME
 	brand_lbl.add_theme_font_size_override("font_size", 19)
-	brand_lbl.modulate = Color(0.96, 0.98, 1.0, 1.0)
-	brand_lbl.custom_minimum_size = Vector2(205.0, 0.0)
+	brand_lbl.modulate = FuticBrandScript.CHALK
+	brand_lbl.custom_minimum_size = Vector2(96.0, 0.0)
 	hbox.add_child(brand_lbl)
 
 	_nav_play_btn = _make_nav_button("NavPlayButton", "▶ Jogar", "play")
@@ -181,7 +196,7 @@ func _build_top_nav_bar(parent: VBoxContainer) -> void:
 	_quit_btn.custom_minimum_size = Vector2(78.0, 34.0)
 	_quit_btn.focus_mode = Control.FOCUS_NONE
 	_quit_btn.visible = not OS.has_feature("web")
-	_quit_btn.modulate = Color(1.0, 0.72, 0.68, 1.0)
+	FuticBrandScript.apply_alert_button(_quit_btn, 12, 4)
 	_quit_btn.pressed.connect(func() -> void: quit_requested.emit())
 	hbox.add_child(_quit_btn)
 
@@ -210,7 +225,7 @@ func _build_play_tab(parent: Control) -> void:
 	card.name = "MenuCard"
 	card.custom_minimum_size = Vector2(560.0, 0.0)
 	_card = card
-	card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.11, 0.17, 0.94), Color(0.24, 0.62, 1.0, 0.90), 22, 18))
+	card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.NIGHT_TURF, 0.96), FuticBrandScript.BRONZE, 22, 18))
 	_play_tab_root.add_child(card)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -218,18 +233,21 @@ func _build_play_tab(parent: Control) -> void:
 	vbox.add_theme_constant_override("separation", 10)
 	card.add_child(vbox)
 
-	var header_lbl: Label = Label.new()
-	header_lbl.text = "PROJETO TABLETOP SOCCER"
-	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header_lbl.add_theme_font_size_override("font_size", 22)
-	header_lbl.modulate = Color(0.96, 0.98, 1.0, 1.0)
-	vbox.add_child(header_lbl)
+	var hero_lockup: FuticLogoControlScript = FuticLogoControlScript.new(
+		FuticLogoControlScript.Mode.LOCKUP_VERTICAL,
+		FuticBrandScript.CHALK,
+		FuticBrandScript.GOLD
+	)
+	hero_lockup.name = "HeroFuticLockup"
+	hero_lockup.custom_minimum_size = Vector2(240.0, 112.0)
+	hero_lockup.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vbox.add_child(hero_lockup)
 
 	var sub_lbl: Label = Label.new()
 	sub_lbl.name = "MenuSubtitleLabel"
-	sub_lbl.text = "Futebol Tático 6x6 por Turnos Simultâneos"
+	sub_lbl.text = "%s • Futebol Tático 6x6" % FuticBrandScript.TAGLINE
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.modulate = Color(0.70, 0.82, 0.96, 1.0)
+	sub_lbl.modulate = FuticBrandScript.PARCHMENT
 	vbox.add_child(sub_lbl)
 
 	vbox.add_child(HSeparator.new())
@@ -239,17 +257,17 @@ func _build_play_tab(parent: Control) -> void:
 	_reconnect_btn.text = "↻ Reconectar à Partida em Andamento"
 	_reconnect_btn.custom_minimum_size = Vector2(0.0, 36.0)
 	_reconnect_btn.focus_mode = Control.FOCUS_NONE
-	_reconnect_btn.modulate = Color(1.0, 0.88, 0.36, 1.0)
+	FuticBrandScript.apply_primary_cta(_reconnect_btn, 14, 6)
 	_reconnect_btn.visible = false
 	_reconnect_btn.pressed.connect(func() -> void: reconnect_session_requested.emit())
 	vbox.add_child(_reconnect_btn)
 
 	_multiplayer_btn = Button.new()
 	_multiplayer_btn.name = "MultiplayerButton"
-	_multiplayer_btn.text = "🌐 Multiplayer Online (Sala Privada)"
+	_multiplayer_btn.text = "🌐 Multiplayer Online"
 	_multiplayer_btn.custom_minimum_size = Vector2(0.0, 42.0)
 	_multiplayer_btn.focus_mode = Control.FOCUS_NONE
-	_multiplayer_btn.modulate = Color(0.68, 0.90, 1.0, 1.0)
+	FuticBrandScript.apply_field_button(_multiplayer_btn, 14, 6)
 	_multiplayer_btn.pressed.connect(func() -> void: multiplayer_requested.emit())
 	vbox.add_child(_multiplayer_btn)
 
@@ -263,7 +281,7 @@ func _build_play_tab(parent: Control) -> void:
 	var bot_header: Label = Label.new()
 	bot_header.text = "Jogar vs Bot"
 	bot_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot_header.modulate = Color(0.85, 0.92, 1.0, 1.0)
+	bot_header.modulate = FuticBrandScript.GOLD
 	bot_header_row.add_child(bot_header)
 
 	var adjust_rules_btn: Button = Button.new()
@@ -280,7 +298,7 @@ func _build_play_tab(parent: Control) -> void:
 	_bot_rules_summary_lbl = Label.new()
 	_bot_rules_summary_lbl.name = "BotRulesSummaryLabel"
 	_bot_rules_summary_lbl.text = "2x15 turnos • Ranked (Prorr. + Pênaltis) • Sem relógio"
-	_bot_rules_summary_lbl.modulate = Color(0.72, 0.84, 0.94, 1.0)
+	_bot_rules_summary_lbl.modulate = FuticBrandScript.PARCHMENT
 	_bot_rules_summary_lbl.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(_bot_rules_summary_lbl)
 
@@ -295,10 +313,11 @@ func _build_play_tab(parent: Control) -> void:
 
 	_play_bot_btn = Button.new()
 	_play_bot_btn.name = "PlayBotButton"
-	_play_bot_btn.text = "▶ Jogar Partida vs Bot"
-	_play_bot_btn.custom_minimum_size = Vector2(0.0, 42.0)
+	_play_bot_btn.text = "JOGAR"
+	_play_bot_btn.custom_minimum_size = Vector2(0.0, 44.0)
+	_play_bot_btn.add_theme_font_size_override("font_size", 17)
 	_play_bot_btn.focus_mode = Control.FOCUS_NONE
-	_play_bot_btn.modulate = Color(0.75, 1.0, 0.80, 1.0)
+	FuticBrandScript.apply_primary_cta(_play_bot_btn, 24, 8)
 	_play_bot_btn.pressed.connect(func() -> void:
 		play_bot_requested.emit(get_selected_bot_profile())
 	)
@@ -309,7 +328,7 @@ func _build_play_tab(parent: Control) -> void:
 	# 2. Interactive Tutorial
 	var tut_header: Label = Label.new()
 	tut_header.text = "Tutorial Interativo"
-	tut_header.modulate = Color(0.85, 0.92, 1.0, 1.0)
+	tut_header.modulate = FuticBrandScript.GOLD
 	vbox.add_child(tut_header)
 
 	var tut_row: HBoxContainer = HBoxContainer.new()
@@ -339,7 +358,7 @@ func _build_play_tab(parent: Control) -> void:
 	# 3. Training Sandbox & Quick Link to Club Customizer
 	var mode_header: Label = Label.new()
 	mode_header.text = "Treino & Clube"
-	mode_header.modulate = Color(0.85, 0.92, 1.0, 1.0)
+	mode_header.modulate = FuticBrandScript.GOLD
 	vbox.add_child(mode_header)
 
 	var mode_row: HBoxContainer = HBoxContainer.new()
@@ -371,6 +390,7 @@ func _build_play_tab(parent: Control) -> void:
 		customize_requested.emit()
 	)
 	mode_row.add_child(_customize_btn)
+	vbox.add_child(FuticBrandScript.create_scarf_bar(3.0))
 
 
 func _build_customize_tab(parent: Control) -> void:
@@ -388,8 +408,8 @@ func _build_customize_tab(parent: Control) -> void:
 	var sub_bar: PanelContainer = PanelContainer.new()
 	sub_bar.name = "CustomizeSubTabBar"
 	var sub_style: StyleBoxFlat = StyleBoxFlat.new()
-	sub_style.bg_color = Color(0.05, 0.08, 0.13, 0.92)
-	sub_style.border_color = Color(0.20, 0.34, 0.50, 0.85)
+	sub_style.bg_color = Color(FuticBrandScript.NIGHT_TURF_PRESSED, 0.95)
+	sub_style.border_color = FuticBrandScript.BRONZE
 	sub_style.border_width_bottom = 1
 	sub_style.content_margin_left = 18
 	sub_style.content_margin_right = 18
@@ -463,7 +483,7 @@ func _build_customize_tab(parent: Control) -> void:
 	var gp_card: PanelContainer = PanelContainer.new()
 	gp_card.name = "GameplaySettingsCard"
 	gp_card.custom_minimum_size = Vector2(780.0, 530.0)
-	gp_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.11, 0.17, 0.96), Color(0.24, 0.62, 1.0, 0.90), 22, 18))
+	gp_card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 22, 18))
 	_gameplay_center.add_child(gp_card)
 
 	_gameplay_panel = GameplaySettingsPanelScript.new()
@@ -488,7 +508,7 @@ func _build_settings_tab(parent: Control) -> void:
 	var settings_card: PanelContainer = PanelContainer.new()
 	settings_card.name = "SettingsCard"
 	settings_card.custom_minimum_size = Vector2(740.0, 560.0)
-	settings_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.11, 0.17, 0.96), Color(0.24, 0.62, 1.0, 0.90), 22, 16))
+	settings_card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 22, 16))
 	_settings_tab_root.add_child(settings_card)
 
 	_system_settings_panel = SystemSettingsPanelScript.new()
@@ -512,7 +532,7 @@ func _build_howto_tab(parent: Control) -> void:
 	var card: PanelContainer = PanelContainer.new()
 	card.name = "HowToPlayCard"
 	card.custom_minimum_size = Vector2(720.0, 520.0)
-	card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.11, 0.17, 0.96), Color(0.24, 0.62, 1.0, 0.90), 22, 18))
+	card.add_theme_stylebox_override("panel", _make_card_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 22, 18))
 	_howto_tab_root.add_child(card)
 
 	var scroll: ScrollContainer = ScrollContainer.new()
@@ -529,7 +549,7 @@ func _build_howto_tab(parent: Control) -> void:
 	var title_lbl: Label = Label.new()
 	title_lbl.text = "Como Jogar — Guia Tático"
 	title_lbl.add_theme_font_size_override("font_size", 20)
-	title_lbl.modulate = Color(0.95, 0.88, 0.55, 1.0)
+	title_lbl.modulate = FuticBrandScript.GOLD
 	vbox.add_child(title_lbl)
 
 	_add_help_section(vbox, "1. Turnos Simultâneos em 2 Fases",
@@ -562,26 +582,18 @@ func _add_help_section(parent: VBoxContainer, heading: String, body_text: String
 	var h: Label = Label.new()
 	h.text = heading
 	h.add_theme_font_size_override("font_size", 15)
-	h.modulate = Color(0.75, 0.90, 1.0, 1.0)
+	h.modulate = FuticBrandScript.GOLD
 	parent.add_child(h)
 
 	var b: Label = Label.new()
 	b.text = body_text
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.modulate = Color(0.88, 0.92, 0.96, 1.0)
+	b.modulate = FuticBrandScript.CHALK
 	parent.add_child(b)
 
 
 func _make_card_style(bg_col: Color, border_col: Color, pad_x: int, pad_y: int) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = bg_col
-	style.border_color = border_col
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
-	style.content_margin_left = pad_x
-	style.content_margin_right = pad_x
-	style.content_margin_top = pad_y
-	style.content_margin_bottom = pad_y
+	var style: StyleBoxFlat = FuticBrandScript.make_panel_style(bg_col, border_col, 2, 3, pad_x, pad_y)
 	return style
 
 
@@ -658,9 +670,9 @@ func select_tab(tab_name: String) -> void:
 	if _howto_tab_root != null:
 		_howto_tab_root.visible = (target == "how_to_play")
 
-	var active_col: Color = Color(1.0, 0.90, 0.45, 1.0)
-	var play_active_col: Color = Color(0.75, 0.98, 0.82, 1.0)
-	var inactive_col: Color = Color(0.74, 0.80, 0.88, 1.0)
+	var active_col: Color = FuticBrandScript.GOLD
+	var play_active_col: Color = FuticBrandScript.GOLD
+	var inactive_col: Color = FuticBrandScript.PARCHMENT
 	if _nav_play_btn != null:
 		_nav_play_btn.modulate = play_active_col if target == "play" else inactive_col
 	if _nav_customize_btn != null:
@@ -671,7 +683,7 @@ func select_tab(tab_name: String) -> void:
 		_nav_howto_btn.modulate = active_col if target == "how_to_play" else inactive_col
 
 	if _backdrop != null:
-		_backdrop.color = Color(0.03, 0.06, 0.10, 0.36 if target == "play" else 0.72)
+		_backdrop.color = Color(FuticBrandScript.NIGHT_TURF, 0.42 if target == "play" else 0.84)
 
 
 func select_customize_subtab(subtab_name: String) -> void:
@@ -685,8 +697,8 @@ func select_customize_subtab(subtab_name: String) -> void:
 		if target == "gameplay" and _gameplay_panel != null:
 			_gameplay_panel.sync_from_settings()
 
-	var active_col: Color = Color(1.0, 0.90, 0.45, 1.0)
-	var inactive_col: Color = Color(0.72, 0.78, 0.86, 1.0)
+	var active_col: Color = FuticBrandScript.GOLD
+	var inactive_col: Color = FuticBrandScript.PARCHMENT
 	if _subtab_club_btn != null:
 		_subtab_club_btn.modulate = active_col if target == "club" else inactive_col
 	if _subtab_gameplay_btn != null:

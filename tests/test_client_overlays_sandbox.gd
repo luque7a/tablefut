@@ -10,6 +10,7 @@ const TurnOrdersScript: GDScript = preload("res://core_sim/turn_orders.gd")
 const MatchRulesScript: GDScript = preload("res://core_sim/match_rules.gd")
 
 const TacticalOverlaysScript: GDScript = preload("res://client/tactical_overlays.gd")
+const InputControllerScript: GDScript = preload("res://client/input_controller.gd")
 const GhostPreviewScript: GDScript = preload("res://client/ghost_preview.gd")
 const SandboxModeScript: GDScript = preload("res://client/sandbox_mode.gd")
 const GreyboxMatchScript: GDScript = preload("res://client/greybox_match.gd")
@@ -171,7 +172,32 @@ func test_tactical_overlays_fin_outcomes_dispersion_duel_slide_and_space_peek() 
 	var sp_catch: Dictionary = d_catch["shot_projection"] as Dictionary
 	assert_true(bool(sp_catch["active"]), "Shot projection active")
 	assert_eq(str(sp_catch["gk_outcome_label"]), "Encaixe", "FIN 10 vs FIR 10 -> Encaixe")
+	assert_true(sp_catch.has("goal_chance") and sp_catch.has("goal_chance_pct"), "Shot projection exposes goal_chance and goal_chance_pct")
+	var goal_badge: Label3D = ov.find_child("ShotGoalChanceLabel", true, false) as Label3D
+	assert_true(goal_badge != null, "Shot projection creates ShotGoalChanceLabel Label3D")
+	assert_true(goal_badge != null and goal_badge.text.find("GOL") != -1 and goal_badge.text.find("%") != -1, "ShotGoalChanceLabel displays GOL and %")
+	assert_true(ov.get_hud_summary_text().find("GOL:") != -1, "HUD summary includes GOL:")
 	assert_true(ov.get_hud_summary_text().find("Encaixe") != -1, "HUD summary includes Encaixe")
+
+	# InputController drag & pass-aim shoot previews expose goal_chance_pct and GOL
+	var ic: InputControllerScript = InputControllerScript.new()
+	ic.match_state = state
+	ic.controlled_team_id = SimConstantsScript.TeamSide.LEFT
+	ic.selected_player_id = 5
+	ic._drag_player_id = 5
+	ic._drag_mode = InputControllerScript.DragMode.DRAG_BALL_P1
+	ic._drag_origin_sim = shooter.position
+	var shoot_drag_prev: Dictionary = ic._compute_drag_preview(Vector2(22.5, 8.2), null)
+	assert_eq(str(shoot_drag_prev.get("kind", "")), "shoot", "Drag preview detects shot at opposing goal")
+	assert_true(shoot_drag_prev.has("goal_chance_pct"), "Drag shoot preview exposes goal_chance_pct")
+	assert_true(str(shoot_drag_prev.get("label", "")).find("GOL") != -1, "Drag shoot preview label includes GOL")
+	ic.set_pass_aim_armed(true, 1)
+	ic._drag_mode = InputControllerScript.DragMode.NONE
+	ic._emit_pass_aim_preview(shooter, Vector2(22.5, 8.2), null)
+	assert_eq(str(ic._drag_last_preview.get("kind", "")), "shoot", "Pass-aim preview detects shot at opposing goal")
+	assert_true(ic._drag_last_preview.has("goal_chance_pct"), "Pass-aim shoot preview exposes goal_chance_pct")
+	assert_true(str(ic._drag_last_preview.get("label", "")).find("GOL") != -1, "Pass-aim shoot preview label includes GOL")
+	ic.free()
 
 	# Rebote: FIN 15 vs FIR 10 (FIR + 2 < FIN_eff < FIR + 10)
 	shooter.fin = 15
@@ -210,6 +236,22 @@ func test_tactical_overlays_fin_outcomes_dispersion_duel_slide_and_space_peek() 
 	var sd: Dictionary = d_slide["slide_deflection"] as Dictionary
 	assert_true(bool(sd["active"]), "Slide tackle deflection vector active")
 	assert_approx(float(sd["length"]), 3.5, "Slide deflection vector is 3.5 casas")
+
+	# Slide tackle live aim preview must render selectable-distance tile grid (matching move/pass)
+	ov.set_drag_preview({
+		"active": true,
+		"kind": "slide",
+		"phase": 1,
+		"from_pos": Vector2(10.0, 6.0),
+		"to_pos": Vector2(12.0, 7.0),
+		"max_dist": 3.0,
+		"in_range": true,
+		"deflection_end": Vector2(14.0, 8.0),
+	})
+	var slide_tiles_node: Node = ov.find_child("DragSlideTiles_Fill", true, false)
+	assert_true(slide_tiles_node != null, "Slide drag preview renders DragSlideTiles_Fill")
+	assert_true(ov.get_last_drag_preview_tiles_count() > 0, "Slide drag preview tile count > 0")
+	ov.set_drag_preview({"active": false})
 
 	# C. Offside local flag + Space Peek (line + 12 cooldowns)
 	# Put LEFT player 4 ahead of all RIGHT defenders (except GK at 22, so penultimate is at 16)
@@ -412,3 +454,49 @@ func test_greybox_match_integrates_overlays_ghost_and_sandbox() -> void:
 	assert_eq(inst.ghost_label.text, "Ghost Preview (sem adversário)", "Explicit ghost label displayed")
 
 	inst.free()
+
+
+func test_zonal_circles_follow_moving_athletes_and_slide_range_tiles() -> void:
+	var left: TeamPresetScript = _make_valid_team(SimConstantsScript.TeamSide.LEFT)
+	var right: TeamPresetScript = _make_valid_team(SimConstantsScript.TeamSide.RIGHT)
+	var state: MatchStateScript = MatchStateScript.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	state.current_set_piece = SimConstantsScript.SetPieceType.NONE
+
+	var orders: TurnOrdersScript = TurnOrdersScript.new()
+	orders.team_id = SimConstantsScript.TeamSide.LEFT
+
+	var ov: TacticalOverlaysScript = TacticalOverlaysScript.new()
+	ov.rebuild(state, orders, 1, SimConstantsScript.TeamSide.LEFT, false)
+
+	var z1: Node3D = ov.find_child("IntZoneRoot_1", true, false) as Node3D
+	var gk_root: Node3D = ov.find_child("GKZoneRoot", true, false) as Node3D
+	assert_true(z1 != null, "IntZoneRoot_1 created for athlete 1")
+	assert_true(gk_root != null, "GKZoneRoot created for opposing GK")
+	var opp_gk: PlayerStateScript = state.get_goalkeeper(SimConstantsScript.TeamSide.RIGHT)
+
+	var live_map: Dictionary = {
+		1: Vector2(8.5, 4.2),
+		opp_gk.player_id: Vector2(21.2, 7.1),
+	}
+	ov.sync_live_positions(live_map)
+	assert_approx(z1.position.x, 8.5, "IntZoneRoot_1 followed live X position")
+	assert_approx(z1.position.z, 4.2, "IntZoneRoot_1 followed live Z position")
+	assert_approx(gk_root.position.x, 21.2, "GKZoneRoot followed live GK X position")
+	assert_approx(gk_root.position.z, 7.1, "GKZoneRoot followed live GK Z position")
+
+	# Playback visual mode hides Layer 4 planning arrows while keeping Layer 3 zonal circles visible
+	ov.set_playback_visual_mode(true)
+	assert_true(not ov.get_layer_node(4).visible, "Layer 4 hidden during playback")
+	assert_true(ov.get_layer_node(3).visible, "Layer 3 zonal circles stay visible during playback")
+	ov.set_playback_visual_mode(false)
+	assert_true(ov.get_layer_node(4).visible, "Layer 4 restored after playback")
+
+	# Armed slide tackle displays orange range tiles using slide distance
+	var d_slide: Dictionary = ov.rebuild(state, orders, 1, SimConstantsScript.TeamSide.LEFT, true)
+	assert_true(int(d_slide["reachable_mov_tiles_count"]) > 0, "Armed slide tackle renders orange range tiles")
+	var fill_mi: MeshInstance3D = ov.find_child("MovRangeTiles_Fill", true, false) as MeshInstance3D
+	assert_true(fill_mi != null, "MovRangeTiles_Fill exists for armed slide tackle")
+	var fill_mat: StandardMaterial3D = fill_mi.material_override as StandardMaterial3D
+	assert_true(fill_mat != null and fill_mat.albedo_color.r > 0.9 and fill_mat.albedo_color.g > 0.45 and fill_mat.albedo_color.b < 0.25, "Slide tackle range tiles are orange")
+
+	ov.free()

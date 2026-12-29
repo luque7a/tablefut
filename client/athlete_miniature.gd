@@ -12,6 +12,8 @@ const AthleteAppearanceManagerScript: GDScript = preload("res://client/visuals/a
 const AthleteMeshFactoryScript: GDScript = preload("res://client/visuals/athlete_mesh_factory.gd")
 const AthleteAtlasGeneratorScript: GDScript = preload("res://client/visuals/athlete_atlas_generator.gd")
 const AthleteAnimLibraryScript: GDScript = preload("res://client/visuals/athlete_anim_library.gd")
+const AtletaModularScript: GDScript = preload("res://client/modular/AtletaModular.gd")
+const ModularPartCatalogScript: GDScript = preload("res://client/modular/data/ModularPartCatalog.gd")
 
 const BASE_RADIUS: float = 0.34
 const BASE_HEIGHT: float = 0.0
@@ -25,6 +27,7 @@ var slot_index: int = 0
 var _built: bool = false
 var _anim_machine: AthleteAnimMachineScript = AthleteAnimMachineScript.new()
 var _appearance_manager: AthleteAppearanceManagerScript = null
+var _modular_visual: AtletaModularScript = null
 var _anim_player: AnimationPlayer = null
 
 var _primary_color: Color = Color(0.14, 0.48, 0.92, 1.0)
@@ -42,13 +45,19 @@ var _right_arm_pivot: Node3D = null
 var _left_leg_pivot: Node3D = null
 var _right_leg_pivot: Node3D = null
 var _selection_ring: MeshInstance3D = null
+var _coop_owner_ring: MeshInstance3D = null
+var _coop_badge_label: Label3D = null
+var _coop_ownership_mode: String = "none"
 var _action_aura: MeshInstance3D = null
 var _ball_owner_ring: MeshInstance3D = null
 var _ball_beacon: MeshInstance3D = null
+var _display_name: String = ""
+var _name_label: Label3D = null
 var _has_ball: bool = false
 var _pulse_time: float = 0.0
 
 var _mat_selection: StandardMaterial3D = null
+var _mat_coop_owner: StandardMaterial3D = null
 var _mat_aura: StandardMaterial3D = null
 var _mat_ball_owner: StandardMaterial3D = null
 var _mat_contact_shadow: StandardMaterial3D = null
@@ -121,6 +130,11 @@ func get_animation_player() -> AnimationPlayer:
 	return _anim_player
 
 
+func get_modular_visual() -> AtletaModularScript:
+	_build_visuals()
+	return _modular_visual
+
+
 func get_club_style() -> Dictionary:
 	return {
 		"primary_color": _primary_color,
@@ -135,10 +149,62 @@ func set_selected(selected: bool) -> void:
 	_build_visuals()
 	if _selection_ring != null:
 		_selection_ring.visible = selected
+	if _name_label != null:
+		_name_label.modulate = Color(1.0, 0.94, 0.48, 1.0) if selected else Color(0.96, 0.98, 1.0, 0.96)
 
 
 func is_selected() -> bool:
 	return _selection_ring != null and _selection_ring.visible
+
+
+func set_coop_ownership_visual(
+	mode: String,
+	badge_text: String = "",
+	badge_color: Color = Color(0.22, 0.92, 1.0, 1.0)
+) -> void:
+	_build_visuals()
+	_coop_ownership_mode = mode
+	if _coop_owner_ring != null:
+		_coop_owner_ring.visible = (mode == "local_owner" or mode == "shared_gk")
+		if _mat_coop_owner != null:
+			var ring_col: Color = Color(0.98, 0.88, 0.25, 0.95) if mode == "shared_gk" else Color(0.22, 0.96, 1.0, 0.95)
+			_mat_coop_owner.albedo_color = ring_col
+			_mat_coop_owner.emission = ring_col
+	if _coop_badge_label != null:
+		var show_badge: bool = ((mode == "teammate" or mode == "shared_gk") and not badge_text.is_empty())
+		_coop_badge_label.visible = show_badge
+		_coop_badge_label.text = badge_text
+		_coop_badge_label.modulate = badge_color
+		_update_name_label_transform()
+
+
+func get_coop_ownership_mode() -> String:
+	return _coop_ownership_mode
+
+
+func set_display_name(p_name: String) -> void:
+	_display_name = p_name.strip_edges()
+	_build_visuals()
+	if _name_label != null:
+		_name_label.text = _display_name
+		_name_label.visible = not _display_name.is_empty()
+		_update_name_label_transform()
+
+
+func get_display_name() -> String:
+	return _display_name
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
+		_update_name_label_transform()
+
+
+func _update_name_label_transform() -> void:
+	if _name_label != null:
+		_name_label.position = Vector3(0.0, 0.07, 0.56).rotated(Vector3.UP, -rotation.y)
+	if _coop_badge_label != null:
+		_coop_badge_label.position = Vector3(0.0, 0.09, -0.52).rotated(Vector3.UP, -rotation.y)
 
 
 func set_has_ball(owned: bool) -> void:
@@ -261,6 +327,8 @@ func _drive_animation_player(pose: AthleteAnimMachineScript.PoseResult, t: float
 			_anim_player.assigned_animation = clip_name
 			_last_clip_name = clip_name
 		_anim_player.seek(seek_t, true)
+	if _modular_visual != null:
+		_modular_visual.sync_legacy_animation(clip_name, seek_t)
 
 
 func _apply_overlay_pose(pose: AthleteAnimMachineScript.PoseResult) -> void:
@@ -284,6 +352,7 @@ func _build_visuals() -> void:
 	if _built:
 		return
 	_built = true
+	set_notify_local_transform(true)
 	_init_overlay_materials()
 
 	# Bind existing .tscn nodes if instantiated from PackedScene; create them if spawned via .new()
@@ -300,6 +369,32 @@ func _build_visuals() -> void:
 	_contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	_selection_ring = _ensure_ring_node("SelectionRing", 0.34, 0.42, 0.0165, _mat_selection)
+	if _mat_coop_owner == null:
+		_mat_coop_owner = StandardMaterial3D.new()
+		_mat_coop_owner.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_coop_owner.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_coop_owner.albedo_color = Color(0.22, 0.96, 1.0, 0.95)
+		_mat_coop_owner.emission_enabled = true
+		_mat_coop_owner.emission = Color(0.22, 0.96, 1.0, 1.0)
+		_mat_coop_owner.emission_energy_multiplier = 1.4
+	_coop_owner_ring = _ensure_ring_node("CoopOwnerRing", 0.37, 0.45, 0.018, _mat_coop_owner)
+	_coop_badge_label = get_node_or_null("CoopBadgeLabel") as Label3D
+	if _coop_badge_label == null:
+		_coop_badge_label = Label3D.new()
+		_coop_badge_label.name = "CoopBadgeLabel"
+		add_child(_coop_badge_label)
+	_coop_badge_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_coop_badge_label.double_sided = true
+	_coop_badge_label.no_depth_test = true
+	_coop_badge_label.render_priority = 11
+	_coop_badge_label.pixel_size = 0.0056
+	_coop_badge_label.font_size = 26
+	_coop_badge_label.outline_size = 8
+	_coop_badge_label.outline_modulate = Color(0.03, 0.05, 0.08, 0.98)
+	_coop_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_coop_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_coop_badge_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_coop_badge_label.visible = false
 	_action_aura = _ensure_ring_node("ActionAura", 0.38, 0.46, 0.019, _mat_aura)
 	_ball_owner_ring = _ensure_ring_node("BallOwnerRing", 0.44, 0.53, 0.015, _mat_ball_owner)
 
@@ -320,6 +415,27 @@ func _build_visuals() -> void:
 	_ball_beacon.material_override = _mat_ball_owner
 	_ball_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+	_name_label = get_node_or_null("NameLabel") as Label3D
+	if _name_label == null:
+		_name_label = Label3D.new()
+		_name_label.name = "NameLabel"
+		add_child(_name_label)
+	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_label.double_sided = true
+	_name_label.no_depth_test = true
+	_name_label.render_priority = 10
+	_name_label.pixel_size = 0.0068
+	_name_label.font_size = 32
+	_name_label.outline_size = 9
+	_name_label.outline_modulate = Color(0.04, 0.06, 0.10, 0.96)
+	_name_label.modulate = Color(1.0, 0.94, 0.48, 1.0) if is_selected() else Color(0.96, 0.98, 1.0, 0.96)
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_name_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_name_label.text = _display_name
+	_name_label.visible = not _display_name.is_empty()
+	_update_name_label_transform()
+
 	_appearance_manager = get_node_or_null("AppearanceManager") as AthleteAppearanceManagerScript
 	if _appearance_manager == null:
 		_appearance_manager = AthleteAppearanceManagerScript.new()
@@ -336,7 +452,41 @@ func _build_visuals() -> void:
 
 	_ensure_rig_hierarchy()
 	_populate_rig_meshes()
+	_ensure_modular_visual()
 	_appearance_manager.bind_rig(self, is_goalkeeper, slot_index)
+
+
+func _ensure_modular_visual() -> void:
+	if _modular_visual != null:
+		return
+	var catalog: ModularPartCatalogScript = ModularPartCatalogScript.get_singleton()
+	if catalog == null or catalog.get_base_scene() == null:
+		return
+	_modular_visual = get_node_or_null("ModularVisual") as AtletaModularScript
+	if _modular_visual == null:
+		_modular_visual = AtletaModularScript.new()
+		_modular_visual.name = "ModularVisual"
+		# Blender exports +Y forward as glTF -Z forward; rotate -90 deg around Y to face +X
+		_modular_visual.rotation.y = -PI * 0.5
+		_modular_visual.shadow_budget_mode = true
+		add_child(_modular_visual)
+	if not _modular_visual.ensure_initialized(catalog):
+		_modular_visual.queue_free()
+		_modular_visual = null
+		return
+	_modular_visual.set_shadow_disc_visible(false)
+	if _body_pivot != null:
+		_body_pivot.visible = false
+		_disable_shadow_casting_recursive(_body_pivot)
+	if _appearance_manager != null:
+		_appearance_manager.bind_modular_visual(_modular_visual)
+
+
+func _disable_shadow_casting_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child: Node in node.get_children():
+		_disable_shadow_casting_recursive(child)
 
 
 func _ensure_ring_node(

@@ -22,9 +22,11 @@ signal turn_confirmed(orders: RefCounted)
 signal input_rejected(code: String, message: String)
 signal drag_preview_changed(preview: Dictionary)
 signal pass_aim_armed_changed(armed: bool)
+signal local_draft_changed(player_id: int, phase1: RefCounted, phase2: RefCounted)
 
 const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const AttributeFormulasScript: GDScript = preload("res://core_sim/attribute_formulas.gd")
+const MatchRulesScript: GDScript = preload("res://core_sim/match_rules.gd")
 const MatchStateScript: GDScript = preload("res://core_sim/match_state.gd")
 const PlayerStateScript: GDScript = preload("res://core_sim/player_state.gd")
 const PhaseOrderScript: GDScript = preload("res://core_sim/phase_order.gd")
@@ -57,6 +59,9 @@ var camera_rig: CameraRigScript = null
 var match_state: MatchStateScript = null
 var controlled_team_id: int = SimConstantsScript.TeamSide.LEFT
 var current_orders: TurnOrdersScript = TurnOrdersScript.new()
+var coop_mode_enabled: bool = false
+var owned_player_ids: Dictionary = {} # player_id (int) -> bool
+var teammate_orders: TurnOrdersScript = null
 
 var selected_player_id: int = -1
 var high_pass_mode: bool = false
@@ -107,6 +112,10 @@ func bind_match_state(state: MatchStateScript, p_team_id: int = SimConstantsScri
 	current_orders = TurnOrdersScript.new()
 	current_orders.team_id = controlled_team_id
 	current_orders.turn_number = state.turn_number if state != null else 1
+	if teammate_orders != null:
+		teammate_orders = TurnOrdersScript.new()
+		teammate_orders.team_id = controlled_team_id
+		teammate_orders.turn_number = current_orders.turn_number
 	selected_player_id = -1
 	slide_tackle_armed = false
 	armed_skill_id = ""
@@ -297,6 +306,15 @@ func handle_mouse_motion_event(mm: InputEventMouseMotion) -> bool:
 					hov_ally = _find_ally_near(aim_pos)
 				_emit_pass_aim_preview(sel_p, aim_pos, hov_ally)
 			return true
+	if slide_tackle_armed and match_state != null and selected_player_id >= 0:
+		var sel_ps: PlayerStateScript = match_state.get_player(selected_player_id)
+		if sel_ps != null and sel_ps.team_id == controlled_team_id:
+			var info_s: Dictionary = _resolve_screen_point(mm.position)
+			if bool(info_s.get("valid", false)):
+				var raw_st_pos: Vector2 = info_s["sim_pos"] as Vector2
+				var hov_opp: PlayerStateScript = info_s["picked_opp"] as PlayerStateScript
+				_emit_slide_aim_preview(sel_ps, raw_st_pos, hov_opp)
+			return true
 	return false
 
 
@@ -367,7 +385,72 @@ func handle_key_event(key_ev: InputEventKey, now_sec: float = -1.0) -> bool:
 # ------------------------------------------------------------------------------
 # Public Action Handlers (Web-Safe Controls)
 # ------------------------------------------------------------------------------
+func set_coop_ownership(enabled: bool, p_owned_ids: Array[int]) -> void:
+	coop_mode_enabled = enabled
+	owned_player_ids.clear()
+	if enabled:
+		for pid: int in p_owned_ids:
+			owned_player_ids[pid] = true
+		if teammate_orders == null:
+			teammate_orders = TurnOrdersScript.new()
+			teammate_orders.team_id = controlled_team_id
+			teammate_orders.turn_number = current_orders.turn_number
+		if selected_player_id >= 0 and not owned_player_ids.has(selected_player_id):
+			clear_selection()
+	else:
+		teammate_orders = null
+
+
+func can_control_player(player_id: int) -> bool:
+	if not coop_mode_enabled:
+		return true
+	return owned_player_ids.has(player_id)
+
+
+func set_teammate_draft(
+	player_id: int,
+	p1: PhaseOrderScript = null,
+	p2: PhaseOrderScript = null,
+	update_p1: bool = true,
+	update_p2: bool = true
+) -> void:
+	if teammate_orders == null:
+		teammate_orders = TurnOrdersScript.new()
+		teammate_orders.team_id = controlled_team_id
+		teammate_orders.turn_number = current_orders.turn_number
+	if update_p1:
+		teammate_orders.set_phase1(player_id, p1.clone() as PhaseOrderScript if p1 != null else null)
+	if update_p2:
+		teammate_orders.set_phase2(player_id, p2.clone() as PhaseOrderScript if p2 != null else null)
+
+
+func clear_teammate_drafts() -> void:
+	if teammate_orders != null:
+		teammate_orders = TurnOrdersScript.new()
+		teammate_orders.team_id = controlled_team_id
+		teammate_orders.turn_number = current_orders.turn_number
+
+
+func get_merged_team_orders() -> TurnOrdersScript:
+	if teammate_orders == null:
+		return _clone_turn_orders(current_orders)
+	var merged: TurnOrdersScript = _clone_turn_orders(teammate_orders)
+	merged.team_id = controlled_team_id
+	merged.turn_number = current_orders.turn_number
+	for pid: int in current_orders.get_ordered_player_ids():
+		var p1: PhaseOrderScript = current_orders.get_phase1(pid)
+		var p2: PhaseOrderScript = current_orders.get_phase2(pid)
+		if p1 != null:
+			merged.set_phase1(pid, p1.clone() as PhaseOrderScript)
+		if p2 != null:
+			merged.set_phase2(pid, p2.clone() as PhaseOrderScript)
+	return merged
+
+
 func select_player(player_id: int) -> void:
+	if player_id >= 0 and coop_mode_enabled and not can_control_player(player_id):
+		_reject("ERR_NOT_ATHLETE_OWNER", "Este atleta pertence a um colega de equipe.")
+		return
 	selected_player_id = player_id
 	if player_id >= 0:
 		_last_cleared_player_id = -1
@@ -424,6 +507,10 @@ func _emit_pass_aim_preview(sel_p: PlayerStateScript, aim_pos: Vector2, hov_ally
 
 	var is_high: bool = high_pass_mode and armed_skill_id != "passe_de_trivela" and armed_skill_id != "passe_em_profundidade" and armed_skill_id != "toca_e_passa"
 	var max_pass_dist: float = sel_p.get_max_pass_distance(is_high)
+	if _is_aiming_at_opposing_goal(aim_pos):
+		_drag_last_preview = _build_shoot_preview(sel_p, from_pos, aim_pos, pass_aim_phase, max_pass_dist, is_high)
+		drag_preview_changed.emit(_drag_last_preview)
+		return
 	var valid_ally: PlayerStateScript = hov_ally if (hov_ally != null and hov_ally.player_id != sel_p.player_id) else null
 	var dest_pos: Vector2 = Vector2.ZERO
 	var clamped: bool = false
@@ -484,7 +571,7 @@ func trigger_skill_slot(slot_idx: int) -> bool:
 	if match_state == null or selected_player_id < 0:
 		return false
 	var p: PlayerStateScript = match_state.get_player(selected_player_id)
-	if p == null or p.team_id != controlled_team_id:
+	if p == null or p.team_id != controlled_team_id or not can_control_player(p.player_id):
 		return false
 	if slot_idx < 0 or slot_idx >= p.equipped_skills.size():
 		return false
@@ -565,7 +652,50 @@ func set_slide_tackle_armed(armed: bool) -> void:
 	if armed:
 		set_pass_aim_armed(false)
 	slide_tackle_armed = armed
+	if not slide_tackle_armed and _drag_mode == DragMode.NONE and not pass_aim_armed and bool(_drag_last_preview.get("active", false)):
+		_drag_last_preview = {"active": false}
+		drag_preview_changed.emit(_drag_last_preview)
 	slide_tackle_armed_changed.emit(slide_tackle_armed)
+
+
+func _emit_slide_aim_preview(sel_p: PlayerStateScript, aim_pos: Vector2, hov_opp: PlayerStateScript) -> void:
+	if sel_p == null:
+		return
+	var target_raw: Vector2 = hov_opp.position if hov_opp != null else aim_pos
+	var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(target_raw))
+	var p1: PhaseOrderScript = current_orders.get_phase1(sel_p.player_id) if current_orders != null else null
+	var from_pos: Vector2 = sel_p.position
+	var max_slide_dist: float = sel_p.get_slide_tackle_distance()
+	var phase_idx: int = 1
+	if p1 != null and p1.has_movement() and not p1.is_slide_tackle():
+		from_pos = p1.get_end_position(sel_p.position)
+		var total_mov: float = _get_total_mov_budget(sel_p)
+		var rem_mov: float = maxf(0.0, total_mov - p1.compute_movement_distance(sel_p.position))
+		max_slide_dist = minf(rem_mov, sel_p.get_slide_tackle_distance())
+		phase_idx = 2
+	var diff: Vector2 = snapped_st - from_pos
+	var dist: float = diff.length()
+	var in_range: bool = dist > SimConstantsScript.EPSILON and dist <= max_slide_dist + SimConstantsScript.EPSILON
+	var dir: Vector2 = diff / dist if dist > SimConstantsScript.EPSILON else Vector2.RIGHT
+	var defl_end: Vector2 = snapped_st + dir * SimConstantsScript.SLIDE_TACKLE_DEFLECTION_DIST
+	var status_txt: String = "%.1f/%.1fc" % [dist, max_slide_dist] if in_range else "FORA DO ALCANCE (%.1f/%.1fc)" % [dist, max_slide_dist]
+	var opp_tag: String = " → %s" % hov_opp.player_name if hov_opp != null else ""
+	var title_prefix: String = "CARRINHO (Etapa 2)" if phase_idx == 2 else "CARRINHO"
+	_drag_last_preview = {
+		"active": true,
+		"kind": "slide",
+		"phase": phase_idx,
+		"player_id": sel_p.player_id,
+		"from_pos": from_pos,
+		"to_pos": snapped_st,
+		"raw_pos": target_raw,
+		"deflection_end": defl_end,
+		"in_range": in_range,
+		"clamped": false,
+		"max_dist": max_slide_dist,
+		"label": "%s%s • %s" % [title_prefix, opp_tag, status_txt],
+	}
+	drag_preview_changed.emit(_drag_last_preview)
 
 
 func toggle_slide_tackle_mode() -> bool:
@@ -575,7 +705,7 @@ func toggle_slide_tackle_mode() -> bool:
 	if selected_player_id < 0 or match_state == null:
 		return false
 	var p: PlayerStateScript = match_state.get_player(selected_player_id)
-	if p == null or p.team_id != controlled_team_id:
+	if p == null or p.team_id != controlled_team_id or not can_control_player(p.player_id):
 		return false
 	if not p.is_slide_tackle_available(match_state.turn_number):
 		_reject(
@@ -624,7 +754,8 @@ func handle_primary_click(
 	draft_p1.phase_index = 1
 
 	if slide_tackle_armed:
-		var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(sim_pos))
+		var target_pos_1: Vector2 = picked_opp_override.position if picked_opp_override != null else sim_pos
+		var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(target_pos_1))
 		draft_p1.waypoints.clear()
 		draft_p1.waypoints.append(snapped_st)
 		draft_p1.action_type = SimConstantsScript.ActionType.SLIDE_TACKLE
@@ -722,7 +853,8 @@ func handle_secondary_click(
 	draft_p2.phase_index = 2
 
 	if slide_tackle_armed:
-		var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(sim_pos))
+		var target_pos_2: Vector2 = picked_opp_override.position if picked_opp_override != null else sim_pos
+		var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(target_pos_2))
 		draft_p2.waypoints.clear()
 		draft_p2.waypoints.append(snapped_st)
 		draft_p2.action_type = SimConstantsScript.ActionType.SLIDE_TACKLE
@@ -802,7 +934,7 @@ func handle_secondary_click(
 
 func undo_last_order() -> bool:
 	var target_pid: int = selected_player_id if selected_player_id >= 0 else _last_edited_player_id
-	if target_pid < 0:
+	if target_pid < 0 or not can_control_player(target_pid):
 		return false
 
 	# Always undo Phase 2 before Phase 1
@@ -816,6 +948,7 @@ func undo_last_order() -> bool:
 			current_orders.set_phase2(target_pid, trimmed_p2)
 		else:
 			current_orders.set_phase2(target_pid, null)
+		local_draft_changed.emit(target_pid, current_orders.get_phase1(target_pid), current_orders.get_phase2(target_pid))
 		orders_changed.emit(current_orders)
 		return true
 
@@ -834,6 +967,7 @@ func undo_last_order() -> bool:
 		else:
 			current_orders.set_phase1(target_pid, null)
 		_cleanup_orphaned_chained_phase2_in(current_orders)
+		local_draft_changed.emit(target_pid, current_orders.get_phase1(target_pid), current_orders.get_phase2(target_pid))
 		orders_changed.emit(current_orders)
 		return true
 
@@ -877,12 +1011,14 @@ func handle_cancel_or_clear(now_sec: float = -1.0) -> void:
 
 
 func clear_selected_player_orders() -> bool:
-	if selected_player_id < 0:
+	if selected_player_id < 0 or not can_control_player(selected_player_id):
 		return false
-	current_orders.clear_player(selected_player_id)
+	var cleared_pid: int = selected_player_id
+	current_orders.clear_player(cleared_pid)
 	clear_armed_skill()
 	set_slide_tackle_armed(false)
 	_cleanup_orphaned_chained_phase2_in(current_orders)
+	local_draft_changed.emit(cleared_pid, null, null)
 	orders_changed.emit(current_orders)
 	return true
 
@@ -890,7 +1026,8 @@ func clear_selected_player_orders() -> bool:
 func confirm_turn() -> bool:
 	if match_state == null:
 		return false
-	var val: CoreSimScript.OrderValidationResult = CoreSimScript.validate_turn_orders(match_state, current_orders)
+	var validate_orders: TurnOrdersScript = get_merged_team_orders() if coop_mode_enabled else current_orders
+	var val: CoreSimScript.OrderValidationResult = CoreSimScript.validate_turn_orders(match_state, validate_orders)
 	if not val.is_valid:
 		var code: String = val.error_codes[0] if not val.error_codes.is_empty() else "ERR_INVALID_ORDERS"
 		var msg: String = val.errors[0] if not val.errors.is_empty() else "Invalid turn orders."
@@ -922,7 +1059,10 @@ func _try_commit_phase_order(
 	candidate: PhaseOrderScript,
 	clear_phase2: bool = false
 ) -> bool:
-	var temp_orders: TurnOrdersScript = _clone_turn_orders(current_orders)
+	if not can_control_player(sel_p.player_id):
+		_reject("ERR_NOT_ATHLETE_OWNER", "Este atleta pertence a um colega de equipe.")
+		return false
+	var temp_orders: TurnOrdersScript = get_merged_team_orders() if coop_mode_enabled else _clone_turn_orders(current_orders)
 	if phase_idx == 1:
 		temp_orders.set_phase1(sel_p.player_id, candidate)
 		if clear_phase2:
@@ -946,6 +1086,7 @@ func _try_commit_phase_order(
 	else:
 		current_orders.set_phase2(sel_p.player_id, candidate)
 	_last_edited_player_id = sel_p.player_id
+	local_draft_changed.emit(sel_p.player_id, current_orders.get_phase1(sel_p.player_id), current_orders.get_phase2(sel_p.player_id))
 	orders_changed.emit(current_orders)
 	return true
 
@@ -1033,10 +1174,11 @@ func _is_armed_pass_skill() -> bool:
 func _is_direct_pass_receiver_in_p1(sel_p: PlayerStateScript) -> bool:
 	if match_state == null or sel_p == null or sel_p.has_ball or not match_state.ball.is_owned():
 		return false
+	var check_orders: TurnOrdersScript = get_merged_team_orders() if coop_mode_enabled else current_orders
 	for mate: PlayerStateScript in match_state.get_team_players(controlled_team_id):
 		if mate.player_id == sel_p.player_id:
 			continue
-		var mate_p1: PhaseOrderScript = current_orders.get_phase1(mate.player_id)
+		var mate_p1: PhaseOrderScript = check_orders.get_phase1(mate.player_id)
 		if mate_p1 == null:
 			continue
 		if (
@@ -1220,7 +1362,8 @@ static func compute_interactive_handles(
 	state: MatchStateScript,
 	orders: TurnOrdersScript,
 	selected_pid: int,
-	team_id: int
+	team_id: int,
+	owned_ids_filter: Dictionary = {}
 ) -> Array[Dictionary]:
 	var handles: Array[Dictionary] = []
 	if state == null:
@@ -1231,6 +1374,8 @@ static func compute_interactive_handles(
 	# 1. Committed movement destination handles only (Stage 2 via RMB/Shift+LMB drag; passes via double-click)
 	for p: PlayerStateScript in team_players:
 		if p == null:
+			continue
+		if not owned_ids_filter.is_empty() and not owned_ids_filter.has(p.player_id):
 			continue
 		var p1: PhaseOrderScript = orders.get_phase1(p.player_id) if orders != null else null
 		var p2: PhaseOrderScript = orders.get_phase2(p.player_id) if orders != null else null
@@ -1262,7 +1407,7 @@ static func compute_interactive_handles(
 
 
 func get_interactive_handles() -> Array[Dictionary]:
-	return compute_interactive_handles(match_state, current_orders, selected_player_id, controlled_team_id)
+	return compute_interactive_handles(match_state, current_orders, selected_player_id, controlled_team_id, owned_player_ids if coop_mode_enabled else {})
 
 
 func _find_handle_near_sim(sim_pos: Vector2) -> Dictionary:
@@ -1342,6 +1487,9 @@ func begin_drag_at(
 				return true
 
 		if clicked_ally != null:
+			if coop_mode_enabled and not can_control_player(clicked_ally.player_id):
+				_reject("ERR_NOT_ATHLETE_OWNER", "Este atleta pertence a um colega de equipe.")
+				return true
 			_drag_mode = DragMode.DRAG_MOVE_P1
 			_drag_is_secondary = false
 			_drag_player_id = clicked_ally.player_id
@@ -1373,6 +1521,9 @@ func begin_drag_at(
 	if sec_pid >= 0:
 		var sel_p2: PlayerStateScript = match_state.get_player(sec_pid)
 		if sel_p2 != null and sel_p2.team_id == controlled_team_id:
+			if coop_mode_enabled and not can_control_player(sec_pid):
+				_reject("ERR_NOT_ATHLETE_OWNER", "Este atleta pertence a um colega de equipe.")
+				return true
 			if selected_player_id != sec_pid:
 				select_player(sec_pid)
 			var p1_2: PhaseOrderScript = current_orders.get_phase1(sec_pid)
@@ -1423,6 +1574,9 @@ func begin_ball_double_click_drag(
 		actor = _find_controlled_ball_carrier()
 
 	if actor == null:
+		return false
+	if coop_mode_enabled and not can_control_player(actor.player_id):
+		_reject("ERR_NOT_ATHLETE_OWNER", "Este atleta pertence a um colega de equipe.")
 		return false
 
 	if selected_player_id != actor.player_id:
@@ -1669,6 +1823,55 @@ func _emit_drag_preview(sim_pos: Vector2, hovered_ally: PlayerStateScript) -> vo
 	drag_preview_changed.emit(_drag_last_preview)
 
 
+func _build_shoot_preview(
+	p: PlayerStateScript,
+	from_pos: Vector2,
+	sim_pos: Vector2,
+	phase_idx: int,
+	max_pass_dist: float,
+	is_high: bool
+) -> Dictionary:
+	var goal_pt: Vector2 = _clamp_goal_aim(sim_pos)
+	var prob: Dictionary = MatchRulesScript.estimate_shot_goal_probability(
+		match_state,
+		p,
+		from_pos,
+		goal_pt,
+		armed_skill_id,
+		skill_curve_side
+	)
+	var goal_pct: int = int(prob.get("goal_chance_pct", 0))
+	var fin_acc: float = float(prob.get("shot_accuracy", 0.0))
+	var fin_pct: int = int(round(fin_acc * 100.0))
+	var gk_lbl: String = str(prob.get("gk_outcome_label", ""))
+	var opp_gk: PlayerStateScript = match_state.get_goalkeeper(1 - controlled_team_id) if match_state != null else null
+	var preview: Dictionary = {
+		"active": true,
+		"kind": "shoot",
+		"phase": phase_idx,
+		"player_id": p.player_id,
+		"from_pos": from_pos,
+		"to_pos": goal_pt,
+		"raw_pos": sim_pos,
+		"clamped": false,
+		"max_dist": max_pass_dist,
+		"is_high_pass": is_high,
+		"goal_chance": float(prob.get("goal_chance", 0.0)),
+		"goal_chance_pct": goal_pct,
+		"fin_accuracy": fin_acc,
+		"block_pass_prob": float(prob.get("block_pass_prob", 1.0)),
+		"gk_beat_prob": float(prob.get("gk_beat_prob", 1.0)),
+		"gk_outcome_label": gk_lbl,
+		"gk_will_reach": bool(prob.get("gk_will_reach", false)),
+		"gk_dive_target": prob.get("gk_dive_target", goal_pt),
+		"gk_dive_end_pos": prob.get("gk_dive_end_pos", goal_pt),
+		"label": "CHUTE (Etapa %d) • GOL %d%% (Alvo %d%% | %s)" % [phase_idx, goal_pct, fin_pct, gk_lbl],
+	}
+	if opp_gk != null:
+		preview["gk_pos"] = opp_gk.position
+	return preview
+
+
 func _compute_drag_preview(sim_pos: Vector2, hovered_ally: PlayerStateScript) -> Dictionary:
 	if match_state == null or _drag_player_id < 0:
 		return {"active": false}
@@ -1701,29 +1904,7 @@ func _compute_drag_preview(sim_pos: Vector2, hovered_ally: PlayerStateScript) ->
 			}
 
 		if _is_aiming_at_opposing_goal(sim_pos):
-			var goal_pt: Vector2 = _clamp_goal_aim(sim_pos)
-			var shot_dist: float = _drag_origin_sim.distance_to(goal_pt)
-			var fin_eff: int = AttributeFormulasScript.effective_fin(p.fin, shot_dist)
-			var fin_acc: float = AttributeFormulasScript.shot_accuracy(p.fin, shot_dist)
-			var opp_gk: PlayerStateScript = match_state.get_goalkeeper(1 - controlled_team_id)
-			var fir_val: int = opp_gk.fir if opp_gk != null else 0
-			var gk_out: int = AttributeFormulasScript.resolve_gk_vs_fin(fin_eff, fir_val)
-			var gk_lbl: String = "Fura-Luva" if gk_out == SimConstantsScript.GkSaveOutcome.PIERCE_GOAL else ("Rebote" if gk_out == SimConstantsScript.GkSaveOutcome.REBOUND else "Encaixe")
-			return {
-				"active": true,
-				"kind": "shoot",
-				"phase": phase_idx,
-				"player_id": p.player_id,
-				"from_pos": _drag_origin_sim,
-				"to_pos": goal_pt,
-				"raw_pos": sim_pos,
-				"clamped": false,
-				"max_dist": max_pass_dist,
-				"is_high_pass": is_high,
-				"fin_accuracy": fin_acc,
-				"gk_outcome_label": gk_lbl,
-				"label": "CHUTE (Etapa %d) • FIN %d%% → %s" % [phase_idx, int(round(fin_acc * 100.0)), gk_lbl],
-			}
+			return _build_shoot_preview(p, _drag_origin_sim, sim_pos, phase_idx, max_pass_dist, is_high)
 
 		var target_ally: PlayerStateScript = hovered_ally if hovered_ally != null else _find_ally_near(sim_pos)
 		if target_ally != null and target_ally.player_id == p.player_id:

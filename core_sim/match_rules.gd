@@ -261,7 +261,13 @@ static func setup_kickoff(state: MatchStateScript, kickoff_team: int) -> void:
 		if preset != null and p.slot_index >= 0 and p.slot_index < preset.players.size():
 			var pp: PlayerPresetScript = preset.players[p.slot_index]
 			if pp != null:
-				p.position = Vector2(pp.kickoff_position)
+				var ko_cell: Vector2i = pp.kickoff_position
+				if p.team_id == kickoff_team:
+					if pp.kickoff_attack_position != Vector2i(-1, -1):
+						ko_cell = pp.kickoff_attack_position
+				elif pp.kickoff_defense_position != Vector2i(-1, -1):
+					ko_cell = pp.kickoff_defense_position
+				p.position = Vector2(ko_cell)
 		else:
 			if p.team_id == SimConstantsScript.TeamSide.LEFT:
 				p.position.x = minf(p.position.x, float(SimConstantsScript.TEAM_LEFT_OWN_HALF_MAX_X))
@@ -481,6 +487,93 @@ static func setup_corner(state: MatchStateScript, attacking_team: int, corner_ce
 		state.ball.set_loose_at(corner_pos)
 
 
+static func setup_offside_restart(state: MatchStateScript, defending_team: int, spot: Vector2) -> void:
+	var restart_cell: Vector2i = Vector2i(
+		clampi(int(round(spot.x)), SimConstantsScript.GRID_MIN_X, SimConstantsScript.GRID_MAX_X),
+		clampi(int(round(spot.y)), SimConstantsScript.GRID_MIN_Y, SimConstantsScript.GRID_MAX_Y)
+	)
+	var restart_pos: Vector2 = Vector2(restart_cell)
+	var def_pa: Rect2 = SimConstantsScript.PENALTY_AREA_LEFT if defending_team == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.PENALTY_AREA_RIGHT
+	var opp_team: int = 1 - defending_team
+	var opp_pa: Rect2 = SimConstantsScript.PENALTY_AREA_LEFT if opp_team == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.PENALTY_AREA_RIGHT
+	var in_own_pa: bool = _is_point_in_rect(restart_pos, def_pa)
+
+	state.set_piece_team = defending_team
+	state.set_piece_spot = restart_pos
+
+	var occupied: Dictionary = {}
+	var taker: PlayerStateScript = null
+	var taker_fallback: PlayerStateScript = null
+	var best_dist: float = 1e9
+	var best_fallback_dist: float = 1e9
+
+	for p: PlayerStateScript in state.players:
+		if p == null:
+			continue
+		p.has_ball = false
+		p.is_offside_flagged = false
+		p.velocity = Vector2.ZERO
+		var c: Vector2i = Vector2i(
+			clampi(int(round(p.position.x)), SimConstantsScript.GRID_MIN_X, SimConstantsScript.GRID_MAX_X),
+			clampi(int(round(p.position.y)), SimConstantsScript.GRID_MIN_Y, SimConstantsScript.GRID_MAX_Y)
+		)
+		if occupied.has(c):
+			c = _find_nearest_free_cell_outside_radius(Vector2(c), c, 0.5, occupied)
+		p.position = Vector2(c)
+		p.prev_position = p.position
+		occupied[c] = true
+		if p.team_id == defending_team:
+			var d: float = p.position.distance_to(restart_pos)
+			if d < best_fallback_dist:
+				best_fallback_dist = d
+				taker_fallback = p
+			if (not p.is_goalkeeper() or in_own_pa) and d < best_dist:
+				best_dist = d
+				taker = p
+
+	if taker == null:
+		taker = taker_fallback
+
+	if taker != null:
+		occupied.erase(Vector2i(taker.position))
+		if occupied.has(restart_cell):
+			for blocker: PlayerStateScript in state.players:
+				if blocker == null or blocker == taker:
+					continue
+				if Vector2i(blocker.position) == restart_cell:
+					var min_r: float = SimConstantsScript.SET_PIECE_EXCLUSION_RADIUS if blocker.team_id != defending_team else 0.5
+					var safe_b: Vector2i = _find_nearest_free_cell_outside_radius(restart_pos, restart_cell, min_r, occupied)
+					blocker.position = Vector2(safe_b)
+					blocker.prev_position = blocker.position
+					if blocker.is_goalkeeper():
+						var b_pa: Rect2 = def_pa if blocker.team_id == defending_team else opp_pa
+						blocker.is_gk_zone_active = _is_point_in_rect(blocker.position, b_pa)
+					occupied[safe_b] = true
+		taker.position = restart_pos
+		taker.prev_position = restart_pos
+		taker.has_ball = true
+		if taker.is_goalkeeper():
+			taker.is_gk_zone_active = _is_point_in_rect(taker.position, def_pa)
+		occupied[restart_cell] = true
+		state.ball.set_owned_by(taker.player_id, taker.team_id, restart_pos)
+	else:
+		state.ball.set_loose_at(restart_pos)
+
+	# Push all opposing (attacking-team) players outside <= 2.5 exclusion zone
+	for opp: PlayerStateScript in state.players:
+		if opp == null or opp.team_id == defending_team:
+			continue
+		if opp.position.distance_to(restart_pos) <= SimConstantsScript.SET_PIECE_EXCLUSION_RADIUS + SimConstantsScript.EPSILON:
+			var old_c: Vector2i = Vector2i(opp.position)
+			occupied.erase(old_c)
+			var safe_c: Vector2i = _find_nearest_free_cell_outside_radius(restart_pos, old_c, SimConstantsScript.SET_PIECE_EXCLUSION_RADIUS, occupied)
+			opp.position = Vector2(safe_c)
+			opp.prev_position = opp.position
+			if opp.is_goalkeeper():
+				opp.is_gk_zone_active = _is_point_in_rect(opp.position, opp_pa)
+			occupied[safe_c] = true
+
+
 static func generate_timeout_set_piece_order(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 	var orders: TurnOrdersScript = TurnOrdersScript.new()
 	orders.team_id = team_id
@@ -590,6 +683,196 @@ static func _find_nearest_free_cell_outside_radius(
 				best_dist_sq = d_sq
 				best_cell = c
 	return best_cell
+
+
+static func _point_to_segment_distance(pt: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab: Vector2 = b - a
+	var ab_len_sq: float = ab.length_squared()
+	if ab_len_sq <= 1e-12:
+		return pt.distance_to(a)
+	var t: float = clampf((pt - a).dot(ab) / ab_len_sq, 0.0, 1.0)
+	var proj: Vector2 = a + ab * t
+	return pt.distance_to(proj)
+
+
+static func _point_to_shot_path_distance(pt: Vector2, path_points: Array[Vector2]) -> float:
+	if path_points.is_empty():
+		return INF
+	if path_points.size() == 1:
+		return pt.distance_to(path_points[0])
+	var best_d: float = INF
+	for i: int in range(path_points.size() - 1):
+		var d: float = _point_to_segment_distance(pt, path_points[i], path_points[i + 1])
+		if d < best_d:
+			best_d = d
+	return best_d
+
+
+static func _build_shot_preview_path(
+	shot_origin: Vector2,
+	aim_point: Vector2,
+	skill_id: String,
+	curve_side: int
+) -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	if skill_id == "chute_colocado":
+		var chord: Vector2 = aim_point - shot_origin
+		var d: float = chord.length()
+		var sagitta: float = minf(1.6, 0.20 * d)
+		var dir: Vector2 = chord / d if d > 1e-9 else Vector2.RIGHT
+		var side_sign: float = -1.0 if curve_side < 0 else 1.0
+		var perp: Vector2 = Vector2(-dir.y, dir.x) * side_sign
+		var mid: Vector2 = shot_origin.lerp(aim_point, 0.5)
+		var p1: Vector2 = mid + perp * (2.0 * sagitta)
+		for step: int in range(13):
+			var t: float = float(step) / 12.0
+			var omt: float = 1.0 - t
+			pts.append(omt * omt * shot_origin + 2.0 * omt * t * p1 + t * t * aim_point)
+	else:
+		pts.append(shot_origin)
+		pts.append(aim_point)
+	return pts
+
+
+static func estimate_shot_goal_probability(
+	state: MatchStateScript,
+	shooter: PlayerStateScript,
+	shot_origin: Vector2,
+	aim_point: Vector2,
+	skill_id: String = "",
+	curve_side: int = 1
+) -> Dictionary:
+	var eps: float = SimConstantsScript.EPSILON
+	var dist: float = shot_origin.distance_to(aim_point)
+	var fin_base: int = shooter.fin if shooter != null else 0
+	var pot_base: int = shooter.pot if shooter != null else 0
+	var shooter_team: int = shooter.team_id if shooter != null else SimConstantsScript.TeamSide.LEFT
+	var opp_team: int = 1 - shooter_team
+
+	var fin_bonus: int = 4 if skill_id == "bombeta" else 0
+	var fin_cap: int = 22 if skill_id == "bombeta" else 20
+	var boosted_fin: int = mini(fin_cap, fin_base + fin_bonus)
+
+	# 1. P_alvo (Shot Accuracy)
+	var p_alvo: float = AttributeFormulasScript.shot_accuracy(mini(SimConstantsScript.ATTR_MAX, boosted_fin), dist)
+	var fin_eff: int = AttributeFormulasScript.effective_fin(boosted_fin, dist)
+
+	var path_pts: Array[Vector2] = _build_shot_preview_path(shot_origin, aim_point, skill_id, curve_side)
+	var shot_dir: Vector2 = (aim_point - shot_origin).normalized() if dist > eps else Vector2.RIGHT
+
+	# 2. P_sem_bloq (Clearance past opposing defenders)
+	var p_sem_bloq: float = 1.0
+	var def_ga: Rect2 = SimConstantsScript.GOAL_AREA_RIGHT if opp_team == SimConstantsScript.TeamSide.RIGHT else SimConstantsScript.GOAL_AREA_LEFT
+	var def_pa: Rect2 = SimConstantsScript.PENALTY_AREA_RIGHT if opp_team == SimConstantsScript.TeamSide.RIGHT else SimConstantsScript.PENALTY_AREA_LEFT
+
+	if state != null:
+		if skill_id == "cavadinha":
+			for dp: PlayerStateScript in state.players:
+				if dp == null or dp.team_id != opp_team or dp.is_goalkeeper():
+					continue
+				if not _is_point_in_rect(dp.position, def_ga):
+					continue
+				var r_int: float = dp.get_interception_radius()
+				var d_perp: float = _point_to_segment_distance(dp.position, shot_origin, aim_point)
+				var f_cav: float = 1.0
+				if d_perp <= r_int + eps:
+					f_cav = 0.20
+				elif d_perp < r_int + 0.8:
+					f_cav = lerpf(0.20, 1.0, (d_perp - r_int) / 0.8)
+				p_sem_bloq *= f_cav
+		else:
+			for dp: PlayerStateScript in state.players:
+				if dp == null or dp.team_id != opp_team or dp.is_goalkeeper():
+					continue
+				if dp.position.distance_to(shot_origin) > SimConstantsScript.BLOCK_SHADOW_MAX_DIST + eps:
+					continue
+				if skill_id != "chute_colocado":
+					if (dp.position - shot_origin).dot(shot_dir) <= -eps:
+						continue
+				var d_perp: float = _point_to_shot_path_distance(dp.position, path_pts)
+				var f_blk: float = 1.0
+				if d_perp <= 0.30 + eps:
+					f_blk = 0.25
+				elif d_perp < 0.85:
+					f_blk = lerpf(0.25, 1.0, (d_perp - 0.30) / 0.55)
+				p_sem_bloq *= f_blk
+	p_sem_bloq = clampf(p_sem_bloq, 0.05, 1.0)
+
+	# 3. P_vence_GK (Beating the Diving GK)
+	var opp_gk: PlayerStateScript = state.get_goalkeeper(opp_team) if state != null else null
+	var gk_fir: int = opp_gk.fir if opp_gk != null else 0
+	var gk_outcome: int = AttributeFormulasScript.resolve_gk_vs_fin(fin_eff, gk_fir)
+	var gk_outcome_label: String = "Encaixe"
+	if gk_outcome == SimConstantsScript.GkSaveOutcome.PIERCE_GOAL:
+		gk_outcome_label = "Fura-Luva"
+	elif gk_outcome == SimConstantsScript.GkSaveOutcome.REBOUND:
+		gk_outcome_label = "Rebote"
+
+	var gk_beat_prob: float = 1.0
+	var gk_will_reach: bool = false
+	var gk_dive_target: Vector2 = opp_gk.position if opp_gk != null else aim_point
+	var gk_dive_end_pos: Vector2 = opp_gk.position if opp_gk != null else aim_point
+	var dive_margin: float = -999.0
+	var intersects_gk_zone: bool = false
+
+	var gk_eligible: bool = (opp_gk != null and _is_point_in_rect(opp_gk.position, def_pa))
+	if gk_eligible and skill_id == "cavadinha" and not _is_point_in_rect(opp_gk.position, def_ga):
+		gk_eligible = false
+
+	if opp_gk != null and _is_point_in_rect(opp_gk.position, def_pa):
+		gk_dive_target = AttributeFormulasScript.compute_gk_dive_target(opp_gk.position, shot_origin, aim_point, def_pa)
+
+	if gk_eligible:
+		var v_ball: float = AttributeFormulasScript.ball_speed(pot_base)
+		if skill_id == "bombeta":
+			v_ball *= 1.20
+		elif skill_id == "cavadinha":
+			v_ball *= 0.65
+		var t_ball: float = shot_origin.distance_to(gk_dive_target) / maxf(0.1, v_ball)
+		var t_react: float = AttributeFormulasScript.gk_dive_reaction_time(opp_gk.alc)
+		var v_dive: float = AttributeFormulasScript.gk_dive_speed(opp_gk.alc, opp_gk.mov, false)
+		var max_d: float = AttributeFormulasScript.gk_dive_max_distance(opp_gk.alc, false)
+		var raw_dive_dist: float = opp_gk.position.distance_to(gk_dive_target)
+		var actual_dive_dist: float = minf(raw_dive_dist, minf(max_d, v_dive * maxf(0.0, t_ball - t_react)))
+		if raw_dive_dist > eps:
+			gk_dive_end_pos = opp_gk.position + ((gk_dive_target - opp_gk.position) / raw_dive_dist) * actual_dive_dist
+		else:
+			gk_dive_end_pos = opp_gk.position
+
+		var r_zone: float = 0.5 * AttributeFormulasScript.gk_diving_zone_width(opp_gk.alc, dist, false, actual_dive_dist)
+		var d_gap: float = _point_to_shot_path_distance(gk_dive_end_pos, path_pts)
+		dive_margin = r_zone - d_gap
+		gk_will_reach = dive_margin >= -eps
+		intersects_gk_zone = gk_will_reach
+
+		if gk_outcome == SimConstantsScript.GkSaveOutcome.PIERCE_GOAL:
+			gk_beat_prob = 1.0
+		else:
+			var sigma_gk: float = 0.35 + 0.015 * float(opp_gk.mov)
+			gk_beat_prob = clampf(1.0 / (1.0 + exp(dive_margin / sigma_gk)), 0.02, 0.99)
+	elif opp_gk != null:
+		gk_dive_end_pos = gk_dive_target
+
+	var goal_chance: float = clampf(p_alvo * p_sem_bloq * gk_beat_prob, 0.0, 1.0)
+	var goal_chance_pct: int = clampi(int(round(goal_chance * 100.0)), 0, 100)
+
+	return {
+		"goal_chance": goal_chance,
+		"goal_chance_pct": goal_chance_pct,
+		"shot_accuracy": p_alvo,
+		"block_pass_prob": p_sem_bloq,
+		"gk_beat_prob": gk_beat_prob,
+		"fin_effective": fin_eff,
+		"gk_fir": gk_fir,
+		"gk_outcome": gk_outcome,
+		"gk_outcome_label": gk_outcome_label,
+		"gk_will_reach": gk_will_reach,
+		"gk_dive_target": gk_dive_target,
+		"gk_dive_end_pos": gk_dive_end_pos,
+		"dive_margin": dive_margin,
+		"distance": dist,
+		"intersects_gk_zone": intersects_gk_zone,
+	}
 
 
 static func _find_nearest_free_cell_outside_rect(

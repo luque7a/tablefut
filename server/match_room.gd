@@ -37,9 +37,9 @@ class RoomConfig:
 	extends RefCounted
 
 	var turns_per_half: int = 15
-	var turn_time_seconds: float = 25.0
-	var bank_time_seconds: float = 60.0
-	var penalty_time_seconds: float = 10.0
+	var turn_time_seconds: float = 50.0
+	var bank_time_seconds: float = 120.0
+	var penalty_time_seconds: float = 20.0
 	var reconnect_window_seconds: float = 60.0
 	var tech_pause_max_seconds: float = 45.0
 	var tech_pauses_per_player: int = 1
@@ -51,8 +51,8 @@ class RoomConfig:
 	var clocks_enabled: bool = true
 	var afk_enabled: bool = true
 	var sync_playback_window: bool = false
-	var playback_margin_seconds: float = 1.0
-	var playback_max_wait_seconds: float = 15.0
+	var playback_margin_seconds: float = 0.35
+	var playback_max_wait_seconds: float = 8.0
 
 
 class PlayerSlot:
@@ -67,9 +67,9 @@ class PlayerSlot:
 	var preset: TeamPresetScript = null
 	var preset_locked: bool = false
 
-	var turn_remaining: float = 25.0
-	var bank_remaining: float = 60.0
-	var penalty_remaining: float = 10.0
+	var turn_remaining: float = 50.0
+	var bank_remaining: float = 120.0
+	var penalty_remaining: float = 20.0
 
 	var tech_pauses_used: int = 0
 	var consecutive_timeouts: int = 0
@@ -376,6 +376,9 @@ func start_match_if_ready() -> bool:
 		},
 		"state": state_dict,
 		"clocks": get_clocks_dict(),
+		"clocks_enabled": config.clocks_enabled,
+		"turn_time_seconds": config.turn_time_seconds,
+		"bank_time_seconds": config.bank_time_seconds,
 	})
 	return true
 
@@ -913,30 +916,7 @@ func _setup_next_set_piece_if_stoppage(turn_result: CoreSimScript.TurnResult) ->
 
 
 func _setup_offside_restart(defending_team: int, spot: Vector2) -> void:
-	var best_p: PlayerStateScript = null
-	var best_dist: float = 1e9
-	for p: PlayerStateScript in match_state.players:
-		if p == null:
-			continue
-		p.has_ball = false
-		p.is_offside_flagged = false
-		if p.team_id == defending_team:
-			var d: float = p.position.distance_to(spot)
-			if d < best_dist:
-				best_dist = d
-				best_p = p
-	var restart_cell: Vector2i = Vector2i(
-		clampi(int(round(spot.x)), SimConstantsScript.GRID_MIN_X, SimConstantsScript.GRID_MAX_X),
-		clampi(int(round(spot.y)), SimConstantsScript.GRID_MIN_Y, SimConstantsScript.GRID_MAX_Y)
-	)
-	var restart_pos: Vector2 = Vector2(restart_cell)
-	if best_p != null:
-		best_p.position = restart_pos
-		best_p.prev_position = restart_pos
-		best_p.has_ball = true
-		match_state.ball.set_owned_by(best_p.player_id, best_p.team_id, restart_pos)
-	else:
-		match_state.ball.set_loose_at(restart_pos)
+	MatchRulesScript.setup_offside_restart(match_state, defending_team, spot)
 
 
 # ------------------------------------------------------------------------------
@@ -1114,8 +1094,8 @@ func poll(delta: float) -> void:
 
 func _tick_clock_sync(delta: float) -> void:
 	_clock_sync_accum += delta
-	if _clock_sync_accum >= 1.0:
-		_clock_sync_accum = fmod(_clock_sync_accum, 1.0)
+	if _clock_sync_accum >= 0.25:
+		_clock_sync_accum = fmod(_clock_sync_accum, 0.25)
 		_broadcast(ServerProtocolScript.MSG_CLOCK_SYNC, {
 			"room_state": room_state,
 			"clocks_enabled": config.clocks_enabled,
@@ -1283,6 +1263,19 @@ func _poll_planning_clocks(delta: float) -> void:
 				empty_ord.team_id = side
 				empty_ord.turn_number = match_state.turn_number
 				slot.pending_orders = empty_ord
+
+			_send_to_team(side, ServerProtocolScript.MSG_ORDERS_ACCEPTED, {
+				"turn_number": match_state.turn_number,
+				"confirmed": true,
+				"timed_out": true,
+			})
+			_send_to_team(1 - side, ServerProtocolScript.MSG_OPPONENT_READY, {
+				"phase": "planning",
+				"turn_number": match_state.turn_number,
+				"team_id": side,
+				"confirmed": true,
+				"timed_out": true,
+			})
 
 			if config.afk_enabled:
 				slot.consecutive_timeouts += 1

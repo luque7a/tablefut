@@ -97,6 +97,7 @@ func build_scene() -> void:
 	main_menu.tutorial_requested.connect(_on_tutorial_requested)
 	main_menu.sandbox_requested.connect(_on_sandbox_requested)
 	main_menu.multiplayer_requested.connect(_on_multiplayer_requested)
+	main_menu.team_coop_requested.connect(_on_team_coop_requested)
 	main_menu.reconnect_session_requested.connect(_on_reconnect_requested)
 	main_menu.launch_bot_with_preset_requested.connect(_on_launch_bot_with_preset)
 	main_menu.launch_sandbox_with_preset_requested.connect(_on_launch_sandbox_with_preset)
@@ -234,6 +235,10 @@ func _on_launch_sandbox_with_preset(preset: TeamPresetScript) -> void:
 
 func _on_multiplayer_requested() -> void:
 	_transition_to_match({"mode": "multiplayer_lobby"})
+
+
+func _on_team_coop_requested() -> void:
+	_transition_to_match({"mode": "team_coop_lobby"})
 
 
 func _on_reconnect_requested() -> void:

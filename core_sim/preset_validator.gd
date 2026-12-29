@@ -28,6 +28,10 @@ const ERR_DUPLICATE_FORMATION_CELL: String = "ERR_DUPLICATE_FORMATION_CELL"
 const ERR_FORMATION_NOT_IN_OWN_HALF: String = "ERR_FORMATION_NOT_IN_OWN_HALF"
 const ERR_GK_AT_KICKOFF_SPOT: String = "ERR_GK_AT_KICKOFF_SPOT"
 const ERR_MULTIPLE_KICKOFF_TAKERS: String = "ERR_MULTIPLE_KICKOFF_TAKERS"
+const ERR_KICKOFF_ATTACK_MISSING_TAKER: String = "ERR_KICKOFF_ATTACK_MISSING_TAKER"
+const ERR_DUPLICATE_KICKOFF_ATTACK_CELL: String = "ERR_DUPLICATE_KICKOFF_ATTACK_CELL"
+const ERR_DUPLICATE_KICKOFF_DEFENSE_CELL: String = "ERR_DUPLICATE_KICKOFF_DEFENSE_CELL"
+const ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE: String = "ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE"
 const ERR_INVALID_DEFENSIVE_CORNER: String = "ERR_INVALID_DEFENSIVE_CORNER"
 const ERR_CORNER_DEFENSE_OUT_OF_BOUNDS: String = "ERR_CORNER_DEFENSE_OUT_OF_BOUNDS"
 const ERR_DUPLICATE_CORNER_DEFENSE_CELL: String = "ERR_DUPLICATE_CORNER_DEFENSE_CELL"
@@ -142,35 +146,40 @@ static func validate_formation_cell(
 			"error": "Célula %s fora dos limites do grid (23x13)." % [str(cell)],
 		}
 
-	for i: int in range(preset.players.size()):
-		if i == player_idx:
-			continue
-		var other: PlayerPresetScript = preset.players[i]
-		if other == null:
-			continue
-		var other_cell: Vector2i = other.kickoff_position
-		if mode == "corner_attack":
-			other_cell = other.corner_attack_position
-		elif mode == "corner_defense":
-			other_cell = other.corner_defense_position
-		if other_cell == cell:
-			var dup_code: String = ERR_DUPLICATE_FORMATION_CELL
-			if mode == "corner_attack":
-				dup_code = ERR_DUPLICATE_CORNER_ATTACK_CELL
-			elif mode == "corner_defense":
-				dup_code = ERR_DUPLICATE_CORNER_DEFENSE_CELL
-			return {
-				"ok": false,
-				"error_code": dup_code,
-				"error": "Célula %s já ocupada pelo atleta %d (%s)." % [str(cell), i, other.player_name],
-			}
-
 	if mode == "kickoff":
 		if not is_in_own_half(cell, preset.team_side):
 			return {
 				"ok": false,
 				"error_code": ERR_FORMATION_NOT_IN_OWN_HALF,
 				"error": "Posição inicial %s deve estar na própria metade." % [str(cell)],
+			}
+	elif mode == "kickoff_attack":
+		var actor: PlayerPresetScript = preset.players[player_idx]
+		if cell == SimConstantsScript.KICKOFF_CELL:
+			if actor != null and actor.is_goalkeeper():
+				return {
+					"ok": false,
+					"error_code": ERR_GK_AT_KICKOFF_SPOT,
+					"error": "Goleiro não pode ocupar a marca central (11,6) no Kickoff.",
+				}
+		elif not is_in_own_half(cell, preset.team_side):
+			return {
+				"ok": false,
+				"error_code": ERR_FORMATION_NOT_IN_OWN_HALF,
+				"error": "No Kickoff Com Bola, use sua metade ou a marca central (11,6).",
+			}
+	elif mode == "kickoff_defense":
+		if not is_in_own_half(cell, preset.team_side):
+			return {
+				"ok": false,
+				"error_code": ERR_FORMATION_NOT_IN_OWN_HALF,
+				"error": "Posição %s deve estar na própria metade." % [str(cell)],
+			}
+		if is_in_kickoff_exclusion_zone(Vector2(cell)):
+			return {
+				"ok": false,
+				"error_code": ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE,
+				"error": "Bloqueado: %s está dentro do círculo central (< 2,0 casas de (11,6))." % [str(cell)],
 			}
 	elif mode == "corner_defense":
 		var def_corner: Vector2i = preset.get_effective_defensive_corner()
@@ -182,6 +191,37 @@ static func validate_formation_cell(
 					str(cell),
 					str(def_corner),
 				],
+			}
+
+	for i: int in range(preset.players.size()):
+		if i == player_idx:
+			continue
+		var other: PlayerPresetScript = preset.players[i]
+		if other == null:
+			continue
+		var other_cell: Vector2i = other.kickoff_position
+		if mode == "corner_attack":
+			other_cell = other.corner_attack_position
+		elif mode == "corner_defense":
+			other_cell = other.corner_defense_position
+		elif mode == "kickoff_attack":
+			other_cell = other.kickoff_attack_position
+		elif mode == "kickoff_defense":
+			other_cell = other.kickoff_defense_position
+		if other_cell == cell:
+			var dup_code: String = ERR_DUPLICATE_FORMATION_CELL
+			if mode == "corner_attack":
+				dup_code = ERR_DUPLICATE_CORNER_ATTACK_CELL
+			elif mode == "corner_defense":
+				dup_code = ERR_DUPLICATE_CORNER_DEFENSE_CELL
+			elif mode == "kickoff_attack":
+				dup_code = ERR_DUPLICATE_KICKOFF_ATTACK_CELL
+			elif mode == "kickoff_defense":
+				dup_code = ERR_DUPLICATE_KICKOFF_DEFENSE_CELL
+			return {
+				"ok": false,
+				"error_code": dup_code,
+				"error": "Célula %s já ocupada pelo atleta %d (%s)." % [str(cell), i, other.player_name],
 			}
 
 	return {"ok": true, "error_code": "", "error": ""}
@@ -203,6 +243,10 @@ static func calculate_player_cost(player: PlayerPresetScript) -> int:
 
 static func is_in_exclusion_zone(pos: Vector2, origin: Vector2) -> bool:
 	return pos.distance_to(origin) <= SimConstantsScript.SET_PIECE_EXCLUSION_RADIUS + SimConstantsScript.EPSILON
+
+
+static func is_in_kickoff_exclusion_zone(pos: Vector2) -> bool:
+	return pos.distance_to(SimConstantsScript.KICKOFF_POS) < SimConstantsScript.KICKOFF_OPPONENT_EXCLUSION_RADIUS - SimConstantsScript.EPSILON
 
 
 static func is_in_own_half(cell: Vector2i, team_side: int) -> bool:
@@ -424,6 +468,61 @@ static func validate_preset(
 			ERR_SALARY_CAP_EXCEEDED,
 			"Team total cost %d exceeds Salary Cap %d." % [result.total_cost, SimConstantsScript.SALARY_CAP_TOTAL]
 		)
+
+	# Dual Kickoff Validation (only when populated on preset)
+	var has_ko_atk: bool = false
+	var has_ko_def: bool = false
+	for p_chk: PlayerPresetScript in preset.players:
+		if p_chk != null:
+			if p_chk.kickoff_attack_position != Vector2i(-1, -1):
+				has_ko_atk = true
+			if p_chk.kickoff_defense_position != Vector2i(-1, -1):
+				has_ko_def = true
+
+	if has_ko_atk:
+		var atk_cells: Dictionary = {}
+		var atk_takers: int = 0
+		for i: int in range(preset.players.size()):
+			var pa: PlayerPresetScript = preset.players[i]
+			if pa == null:
+				continue
+			var ac: Vector2i = pa.kickoff_attack_position
+			if not SimConstantsScript.is_valid_grid_cell(ac):
+				result.add_error(ERR_POSITION_OUT_OF_BOUNDS, "Player %d kickoff_attack cell %s out of bounds." % [i, str(ac)])
+			else:
+				if atk_cells.has(ac):
+					result.add_error(ERR_DUPLICATE_KICKOFF_ATTACK_CELL, "Player %d duplicates kickoff_attack cell %s." % [i, str(ac)])
+				else:
+					atk_cells[ac] = true
+				if ac == SimConstantsScript.KICKOFF_CELL:
+					atk_takers += 1
+					if pa.is_goalkeeper():
+						result.add_error(ERR_GK_AT_KICKOFF_SPOT, "Goalkeeper cannot occupy kickoff_attack center spot (11,6).")
+					if atk_takers > 1:
+						result.add_error(ERR_MULTIPLE_KICKOFF_TAKERS, "Multiple players occupy kickoff_attack center spot (11,6).")
+				elif not is_in_own_half(ac, preset.team_side):
+					result.add_error(ERR_FORMATION_NOT_IN_OWN_HALF, "Player %d kickoff_attack cell %s outside own half." % [i, str(ac)])
+		if atk_takers == 0:
+			result.add_error(ERR_KICKOFF_ATTACK_MISSING_TAKER, "Kickoff (Com Bola) requires 1 outfield player at (11,6).")
+
+	if has_ko_def:
+		var def_cells: Dictionary = {}
+		for i: int in range(preset.players.size()):
+			var pd: PlayerPresetScript = preset.players[i]
+			if pd == null:
+				continue
+			var dc: Vector2i = pd.kickoff_defense_position
+			if not SimConstantsScript.is_valid_grid_cell(dc):
+				result.add_error(ERR_POSITION_OUT_OF_BOUNDS, "Player %d kickoff_defense cell %s out of bounds." % [i, str(dc)])
+			else:
+				if def_cells.has(dc):
+					result.add_error(ERR_DUPLICATE_KICKOFF_DEFENSE_CELL, "Player %d duplicates kickoff_defense cell %s." % [i, str(dc)])
+				else:
+					def_cells[dc] = true
+				if not is_in_own_half(dc, preset.team_side):
+					result.add_error(ERR_FORMATION_NOT_IN_OWN_HALF, "Player %d kickoff_defense cell %s outside own half." % [i, str(dc)])
+				if is_in_kickoff_exclusion_zone(Vector2(dc)):
+					result.add_error(ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE, "Player %d kickoff_defense cell %s inside central circle (<2.0)." % [i, str(dc)])
 
 	return result
 

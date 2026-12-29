@@ -12,6 +12,7 @@ const PresetSerializerScript: GDScript = preload("res://core_sim/preset_serializ
 const MatchRoomScript: GDScript = preload("res://server/match_room.gd")
 const PresetPersistenceScript: GDScript = preload("res://server/preset_persistence.gd")
 const PreMatchQueueScript: GDScript = preload("res://server/pre_match_queue.gd")
+const TeamRoomSessionScript: GDScript = preload("res://server/team_room_session.gd")
 
 const WS_BUFFER_SIZE_BYTES: int = 4 * 1024 * 1024
 const PRIVATE_CODE_ALPHABET: String = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -38,7 +39,10 @@ var _listen_port: int = 0
 var _rooms: Dictionary = {} # room_id (String) -> MatchRoom
 var _private_rooms: Dictionary = {} # code (String) -> Dictionary
 var _room_id_to_code: Dictionary = {} # room_id (String) -> code (String)
+var _team_sessions: Dictionary = {} # room_id (String) -> TeamRoomSession
+var _team_code_to_room_id: Dictionary = {} # code (String) -> room_id (String)
 var _peers: Dictionary = {} # peer_id (int) -> PeerSession
+var _pending_tcp: Array[StreamPeerTCP] = []
 var _pending_tls: Array[Dictionary] = [] # {"tls": StreamPeerTLS, "tcp": StreamPeerTCP}
 var _next_peer_id: int = 1
 var _next_room_seq: int = 1
@@ -93,6 +97,7 @@ func stop() -> void:
 		if sess != null and sess.ws != null:
 			sess.ws.close()
 	_peers.clear()
+	_pending_tcp.clear()
 	_pending_tls.clear()
 	if _tcp_server.is_listening():
 		_tcp_server.stop()
@@ -159,11 +164,20 @@ func get_room(p_room_id: String) -> MatchRoomScript:
 	return _rooms.get(p_room_id, null) as MatchRoomScript
 
 
+func get_team_session(p_room_id: String) -> TeamRoomSessionScript:
+	return _team_sessions.get(p_room_id, null) as TeamRoomSessionScript
+
+
 func remove_room(p_room_id: String) -> void:
 	if _room_id_to_code.has(p_room_id):
 		var code: String = str(_room_id_to_code[p_room_id])
 		_room_id_to_code.erase(p_room_id)
 		_private_rooms.erase(code)
+	if _team_sessions.has(p_room_id):
+		var t_sess: TeamRoomSessionScript = _team_sessions[p_room_id] as TeamRoomSessionScript
+		if t_sess != null:
+			_team_code_to_room_id.erase(t_sess.room_code)
+		_team_sessions.erase(p_room_id)
 	_rooms.erase(p_room_id)
 
 
@@ -204,10 +218,14 @@ func disconnect_virtual_peer(peer_id: int) -> void:
 		return
 	pre_match_queue.dequeue(peer_id)
 	var sess: PeerSession = _peers[peer_id] as PeerSession
-	if sess != null and not sess.room_id.is_empty() and sess.team_id >= 0:
-		var room: MatchRoomScript = get_room(sess.room_id)
-		if room != null:
-			room.handle_disconnect(sess.team_id)
+	if sess != null and not sess.room_id.is_empty():
+		var t_sess: TeamRoomSessionScript = get_team_session(sess.room_id)
+		if t_sess != null:
+			t_sess.handle_peer_disconnect(peer_id)
+		elif sess.team_id >= 0:
+			var room: MatchRoomScript = get_room(sess.room_id)
+			if room != null:
+				room.handle_disconnect(sess.team_id)
 	_peers.erase(peer_id)
 	_flush_all_rooms()
 
@@ -228,6 +246,7 @@ func pop_virtual_messages(peer_id: int) -> Array[Dictionary]:
 func poll(delta: float) -> void:
 	if is_listening():
 		_accept_incoming_tcp_connections()
+		_poll_pending_tcp_connections()
 		_poll_pending_tls_handshakes()
 		_poll_websocket_peers()
 
@@ -235,6 +254,11 @@ func poll(delta: float) -> void:
 		var room: MatchRoomScript = _rooms[room_key] as MatchRoomScript
 		if room != null:
 			room.poll(delta)
+
+	for ts_key: Variant in _team_sessions.keys():
+		var t_sess: TeamRoomSessionScript = _team_sessions[ts_key] as TeamRoomSessionScript
+		if t_sess != null:
+			t_sess.poll(delta)
 
 	_cleanup_idle_private_rooms(delta)
 	_flush_all_rooms()
@@ -245,6 +269,14 @@ func _accept_incoming_tcp_connections() -> void:
 		var tcp: StreamPeerTCP = _tcp_server.take_connection()
 		if tcp == null:
 			continue
+		tcp.set_no_delay(true)
+		tcp.poll()
+		var st: StreamPeerTCP.Status = tcp.get_status()
+		if st == StreamPeerTCP.STATUS_CONNECTING:
+			_pending_tcp.append(tcp)
+			continue
+		if st != StreamPeerTCP.STATUS_CONNECTED:
+			continue
 		if _tls_options != null:
 			var tls: StreamPeerTLS = StreamPeerTLS.new()
 			var err: Error = tls.accept_stream(tcp, _tls_options)
@@ -252,6 +284,24 @@ func _accept_incoming_tcp_connections() -> void:
 				_pending_tls.append({"tls": tls, "tcp": tcp})
 		else:
 			_promote_stream_to_websocket(tcp)
+
+
+func _poll_pending_tcp_connections() -> void:
+	for idx: int in range(_pending_tcp.size() - 1, -1, -1):
+		var tcp: StreamPeerTCP = _pending_tcp[idx]
+		tcp.poll()
+		var st: StreamPeerTCP.Status = tcp.get_status()
+		if st == StreamPeerTCP.STATUS_CONNECTED:
+			_pending_tcp.remove_at(idx)
+			if _tls_options != null:
+				var tls: StreamPeerTLS = StreamPeerTLS.new()
+				var err: Error = tls.accept_stream(tcp, _tls_options)
+				if err == OK:
+					_pending_tls.append({"tls": tls, "tcp": tcp})
+			else:
+				_promote_stream_to_websocket(tcp)
+		elif st != StreamPeerTCP.STATUS_CONNECTING:
+			_pending_tcp.remove_at(idx)
 
 
 func _poll_pending_tls_handshakes() -> void:
@@ -273,6 +323,7 @@ func _promote_stream_to_websocket(stream: StreamPeer) -> void:
 	ws.outbound_buffer_size = WS_BUFFER_SIZE_BYTES
 	var err: Error = ws.accept_stream(stream)
 	if err != OK:
+		push_warning("WsServer: ws.accept_stream failed (err=%d)" % int(err))
 		return
 	var pid: int = _next_peer_id
 	_next_peer_id += 1
@@ -308,10 +359,14 @@ func _poll_websocket_peers() -> void:
 	for pid_closed: int in closed_peers:
 		pre_match_queue.dequeue(pid_closed)
 		var closed_sess: PeerSession = _peers.get(pid_closed, null) as PeerSession
-		if closed_sess != null and not closed_sess.room_id.is_empty() and closed_sess.team_id >= 0:
-			var room: MatchRoomScript = get_room(closed_sess.room_id)
-			if room != null:
-				room.handle_disconnect(closed_sess.team_id)
+		if closed_sess != null and not closed_sess.room_id.is_empty():
+			var t_closed: TeamRoomSessionScript = get_team_session(closed_sess.room_id)
+			if t_closed != null:
+				t_closed.handle_peer_disconnect(pid_closed)
+			elif closed_sess.team_id >= 0:
+				var room: MatchRoomScript = get_room(closed_sess.room_id)
+				if room != null:
+					room.handle_disconnect(closed_sess.team_id)
 		_peers.erase(pid_closed)
 
 
@@ -327,6 +382,12 @@ func _route_peer_message(peer_id: int, msg: Dictionary) -> void:
 	var payload_var: Variant = msg.get("payload", {})
 	var payload: Dictionary = payload_var as Dictionary if payload_var is Dictionary else {}
 	var target_room_id: String = str(msg.get("room_id", sess.room_id))
+
+	if msg_type == ServerProtocolScript.MSG_PING:
+		_send_direct_message(peer_id, ServerProtocolScript.MSG_PONG, {
+			"client_time": payload.get("client_time", 0),
+		})
+		return
 
 	if msg_type == ServerProtocolScript.MSG_SAVE_PRESETS:
 		var uid_save: String = str(payload.get("player_uid", "player_%d" % peer_id))
@@ -459,6 +520,18 @@ func _route_peer_message(peer_id: int, msg: Dictionary) -> void:
 		_handle_update_private_rules(peer_id, sess, payload)
 		return
 
+	if msg_type == ServerProtocolScript.MSG_CREATE_TEAM_ROOM:
+		_handle_create_team_room(peer_id, sess, payload)
+		return
+
+	if msg_type == ServerProtocolScript.MSG_JOIN_TEAM_ROOM:
+		_handle_join_team_room(peer_id, sess, payload)
+		return
+
+	if msg_type == ServerProtocolScript.MSG_TEAM_RECONNECT:
+		_handle_team_reconnect(peer_id, sess, target_room_id, payload)
+		return
+
 	if msg_type == ServerProtocolScript.MSG_JOIN_ROOM:
 		var room: MatchRoomScript = get_room(target_room_id)
 		if room == null:
@@ -517,6 +590,19 @@ func _route_peer_message(peer_id: int, msg: Dictionary) -> void:
 
 	if sess.room_id.is_empty() or sess.team_id < 0:
 		_send_direct_error(peer_id, ServerProtocolScript.ERR_ROOM_NOT_FOUND, "Peer has not joined a room.")
+		return
+
+	var active_team_sess: TeamRoomSessionScript = get_team_session(sess.room_id)
+	if active_team_sess != null:
+		if msg_type == ServerProtocolScript.MSG_LEAVE_PRIVATE_ROOM:
+			active_team_sess.handle_peer_disconnect(peer_id)
+			sess.room_id = ""
+			sess.team_id = -1
+			return
+		active_team_sess.handle_peer_message(peer_id, msg)
+		var peer_info: TeamRoomSessionScript.TeamPeerInfo = active_team_sess.get_peer(peer_id)
+		if peer_info != null:
+			sess.team_id = peer_info.team_id
 		return
 
 	var active_room: MatchRoomScript = get_room(sess.room_id)
@@ -823,6 +909,91 @@ static func _room_config_to_dict(cfg: MatchRoomScript.RoomConfig) -> Dictionary:
 	}
 
 
+func _handle_create_team_room(peer_id: int, sess: PeerSession, payload: Dictionary) -> void:
+	if not sess.room_id.is_empty():
+		var old_ts: TeamRoomSessionScript = get_team_session(sess.room_id)
+		if old_ts != null:
+			old_ts.handle_peer_disconnect(peer_id)
+		else:
+			_handle_leave_private_room(peer_id, sess)
+
+	var host_uid: String = str(payload.get("player_uid", "player_%d" % peer_id)).strip_edges()
+	var host_name: String = str(payload.get("display_name", "Capitão")).strip_edges()
+	var rules_var: Variant = payload.get("rules", {})
+	var rules_dict: Dictionary = rules_var as Dictionary if rules_var is Dictionary else {}
+	var shared_gk: bool = bool(payload.get("shared_gk_on_five", false))
+	var cfg: MatchRoomScript.RoomConfig = _build_private_room_config(rules_dict)
+
+	var code: String = _generate_private_room_code()
+	var room_id: String = "coop_%s_%d" % [code, _next_room_seq]
+	_next_room_seq += 1
+
+	var t_sess: TeamRoomSessionScript = TeamRoomSessionScript.new(room_id, code, cfg)
+	_team_sessions[room_id] = t_sess
+	_team_code_to_room_id[code] = room_id
+
+	var add_res: Dictionary = t_sess.add_peer(peer_id, host_uid, host_name, SimConstantsScript.TeamSide.LEFT, shared_gk)
+	sess.room_id = room_id
+	sess.team_id = int(add_res.get("team_id", SimConstantsScript.TeamSide.LEFT))
+
+	_send_direct_message(peer_id, ServerProtocolScript.MSG_TEAM_ROOM_CREATED, {
+		"mode": TeamRoomSessionScript.MODE_TEAM_COOP,
+		"code": code,
+		"room_id": room_id,
+		"peer_id": peer_id,
+		"team_id": sess.team_id,
+		"session_token": str(add_res.get("session_token", "")),
+		"config": _room_config_to_dict(cfg),
+	}, room_id)
+
+
+func _handle_join_team_room(peer_id: int, sess: PeerSession, payload: Dictionary) -> void:
+	var code: String = str(payload.get("code", "")).strip_edges().to_upper()
+	if code.is_empty() or not _team_code_to_room_id.has(code):
+		_send_direct_error(peer_id, ServerProtocolScript.ERR_PRIVATE_ROOM_NOT_FOUND, "Sala de equipes '%s' não encontrada." % code)
+		return
+	var room_id: String = str(_team_code_to_room_id[code])
+	var t_sess: TeamRoomSessionScript = get_team_session(room_id)
+	if t_sess == null:
+		_send_direct_error(peer_id, ServerProtocolScript.ERR_ROOM_NOT_FOUND, "Sala '%s' não existe mais." % room_id)
+		return
+
+	var uid: String = str(payload.get("player_uid", "player_%d" % peer_id)).strip_edges()
+	var dname: String = str(payload.get("display_name", "Aliado")).strip_edges()
+	var pref_team: int = int(payload.get("team_id", -1))
+
+	var add_res: Dictionary = t_sess.add_peer(peer_id, uid, dname, pref_team)
+	if not bool(add_res.get("ok", false)):
+		_send_direct_error(peer_id, str(add_res.get("error_code", ServerProtocolScript.ERR_TEAM_FULL)), str(add_res.get("error", "Falha ao entrar na sala.")))
+		return
+
+	sess.room_id = room_id
+	sess.team_id = int(add_res.get("team_id", SimConstantsScript.TeamSide.LEFT))
+	_send_direct_message(peer_id, ServerProtocolScript.MSG_TEAM_ROOM_JOINED, {
+		"mode": TeamRoomSessionScript.MODE_TEAM_COOP,
+		"code": code,
+		"room_id": room_id,
+		"peer_id": peer_id,
+		"team_id": sess.team_id,
+		"session_token": str(add_res.get("session_token", "")),
+		"config": _room_config_to_dict(t_sess.core_room.config),
+	}, room_id)
+
+
+func _handle_team_reconnect(peer_id: int, sess: PeerSession, target_room_id: String, payload: Dictionary) -> void:
+	var t_sess: TeamRoomSessionScript = get_team_session(target_room_id)
+	if t_sess == null:
+		_send_direct_error(peer_id, ServerProtocolScript.ERR_ROOM_NOT_FOUND, "Sala de equipes '%s' não encontrada." % target_room_id)
+		return
+	var token: String = str(payload.get("session_token", ""))
+	var rec_res: Dictionary = t_sess.handle_peer_reconnect(peer_id, token)
+	if not bool(rec_res.get("ok", false)):
+		_send_direct_error(peer_id, str(rec_res.get("error_code", ServerProtocolScript.ERR_INVALID_SESSION_TOKEN)), "Reconexão rejeitada.")
+		return
+	sess.room_id = target_room_id
+	sess.team_id = int(rec_res.get("team_id", SimConstantsScript.TeamSide.LEFT))
+
+
 func _flush_all_rooms() -> void:
 	for rid_var: Variant in _rooms.keys():
 		var rid: String = str(rid_var)
@@ -838,6 +1009,19 @@ func _flush_all_rooms() -> void:
 				continue
 			for m: Dictionary in msgs:
 				_deliver_to_session(target_sess, m)
+
+	for ts_rid_var: Variant in _team_sessions.keys():
+		var t_sess: TeamRoomSessionScript = _team_sessions[ts_rid_var] as TeamRoomSessionScript
+		if t_sess == null:
+			continue
+		for pid_var: Variant in _peers.keys():
+			var pid: int = int(pid_var)
+			var p_sess: PeerSession = _peers[pid] as PeerSession
+			if p_sess == null or p_sess.room_id != t_sess.room_id:
+				continue
+			var t_msgs: Array[Dictionary] = t_sess.pop_peer_messages(pid)
+			for tm: Dictionary in t_msgs:
+				_deliver_to_session(p_sess, tm)
 
 
 func _find_peer_for_room_team(p_room_id: String, p_team_id: int) -> PeerSession:

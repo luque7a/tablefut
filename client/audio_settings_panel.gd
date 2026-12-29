@@ -7,6 +7,7 @@ extends VBoxContainer
 signal close_requested()
 
 const TacticalAudioScript: GDScript = preload("res://client/tactical_audio.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 
 var show_close_button: bool = false
 
@@ -37,12 +38,13 @@ func build_ui() -> void:
 	_ui_built = true
 
 	add_theme_constant_override("separation", 10)
+	theme = FuticBrandScript.get_theme()
 
 	var header: Label = Label.new()
 	header.name = "AudioSettingsTitle"
 	header.text = "Configurações de Áudio"
 	header.add_theme_font_size_override("font_size", 18)
-	header.modulate = Color(0.95, 0.88, 0.55, 1.0)
+	header.modulate = FuticBrandScript.GOLD
 	add_child(header)
 
 	_mute_check = CheckBox.new()
@@ -86,7 +88,7 @@ func build_ui() -> void:
 
 	var test_lbl: Label = Label.new()
 	test_lbl.text = "Pré-visualização & Padrões"
-	test_lbl.modulate = Color(0.82, 0.90, 0.98, 1.0)
+	test_lbl.modulate = FuticBrandScript.GOLD
 	add_child(test_lbl)
 
 	var btn_row: HBoxContainer = HBoxContainer.new()
@@ -192,7 +194,7 @@ func _add_slider_row(slider_name: String, label_text: String) -> Dictionary:
 	val_lbl.text = "85%"
 	val_lbl.custom_minimum_size = Vector2(46.0, 0.0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val_lbl.modulate = Color(0.84, 0.94, 1.0, 1.0)
+	val_lbl.modulate = FuticBrandScript.GOLD
 	top.add_child(val_lbl)
 
 	var slider: HSlider = HSlider.new()

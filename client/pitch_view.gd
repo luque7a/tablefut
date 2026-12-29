@@ -15,6 +15,7 @@ const TurfShader: Shader = preload("res://client/shaders/diorama_turf.gdshader")
 const NetShader: Shader = preload("res://client/shaders/diorama_net.gdshader")
 const CelMatteShader: Shader = preload("res://client/shaders/cel_matte_2tone.gdshader")
 const CelSoccerBallShader: Shader = preload("res://client/shaders/cel_soccer_ball.gdshader")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 const GameSettingsScript: GDScript = preload("res://client/game_settings.gd")
 
 const LINE_HEIGHT: float = 0.012
@@ -132,11 +133,11 @@ func build_pitch() -> void:
 func _init_materials() -> void:
 	_mat_line = ShaderMaterial.new()
 	_mat_line.shader = CelMatteShader
-	_mat_line.set_shader_parameter("albedo_color", Color(0.97, 0.98, 0.98, 1.0))
+	_mat_line.set_shader_parameter("albedo_color", FuticBrandScript.CHALK)
 	_mat_line.set_shader_parameter("shadow_strength", 0.30)
 
 	_mat_grid = StandardMaterial3D.new()
-	_mat_grid.albedo_color = Color(0.96, 0.99, 0.96, 0.18)
+	_mat_grid.albedo_color = Color(FuticBrandScript.CHALK, 0.16)
 	_mat_grid.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_grid.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
@@ -145,7 +146,7 @@ func _init_materials() -> void:
 
 	_mat_goal_frame = ShaderMaterial.new()
 	_mat_goal_frame.shader = CelMatteShader
-	_mat_goal_frame.set_shader_parameter("albedo_color", Color(0.96, 0.97, 0.98, 1.0))
+	_mat_goal_frame.set_shader_parameter("albedo_color", FuticBrandScript.CHALK)
 	_mat_goal_frame.set_shader_parameter("shadow_strength", 0.32)
 
 	_turf_shader_mat = ShaderMaterial.new()
@@ -175,7 +176,7 @@ func _build_lighting_and_environment() -> void:
 
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.11, 0.14, 0.19, 1.0)
+	env.background_color = FuticBrandScript.NIGHT_TURF
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.76, 0.82, 0.90, 1.0)
 	env.ambient_light_energy = 0.35
@@ -674,6 +675,7 @@ func sync_from_match_state(state: MatchStateScript) -> void:
 		if p == null:
 			continue
 		var mini: AthleteMiniatureScript = _get_or_create_piece(p)
+		mini.set_display_name(p.player_name)
 		mini.position = sim_to_world(p.position, 0.0)
 		if p.facing.length_squared() > 1e-6:
 			mini.rotation.y = -p.facing.angle()
@@ -750,6 +752,52 @@ func set_selected_player(player_id: int) -> void:
 			mini.set_selected(pid == player_id)
 
 
+func apply_coop_ownership_visuals(
+	state: MatchStateScript,
+	controlled_team_id: int,
+	local_peer_id: int,
+	pid_to_owner: Dictionary,
+	peer_meta: Dictionary,
+	shared_gk_pid: int = -1
+) -> void:
+	if state == null:
+		return
+	for p: PlayerStateScript in state.players:
+		if p == null:
+			continue
+		var mini: AthleteMiniatureScript = _piece_nodes.get(p.player_id, null) as AthleteMiniatureScript
+		if mini == null:
+			continue
+		if p.team_id != controlled_team_id:
+			mini.set_coop_ownership_visual("none")
+			continue
+		if shared_gk_pid >= 0 and p.player_id == shared_gk_pid:
+			mini.set_coop_ownership_visual("shared_gk", "[GK*]", Color(0.98, 0.88, 0.25, 1.0))
+			continue
+		var owner_pid: int = -1
+		if pid_to_owner.has(p.player_id):
+			owner_pid = int(pid_to_owner[p.player_id])
+		elif pid_to_owner.has(str(p.player_id)):
+			owner_pid = int(pid_to_owner[str(p.player_id)])
+		if owner_pid == local_peer_id:
+			mini.set_coop_ownership_visual("local_owner")
+		elif owner_pid >= 0:
+			var meta_d: Dictionary = peer_meta.get(str(owner_pid), {}) as Dictionary
+			var dname: String = str(meta_d.get("display_name", "P%d" % owner_pid)).strip_edges()
+			var tag: String = dname.substr(0, 4).to_upper()
+			var col_hex: String = str(meta_d.get("color_hex", "#38BDF8"))
+			mini.set_coop_ownership_visual("teammate", "[%s]" % tag, Color.from_string(col_hex, Color(0.22, 0.74, 0.97, 1.0)))
+		else:
+			mini.set_coop_ownership_visual("none")
+
+
+func clear_coop_ownership_visuals() -> void:
+	for pid_var: Variant in _piece_nodes.keys():
+		var mini: AthleteMiniatureScript = _piece_nodes[pid_var] as AthleteMiniatureScript
+		if mini != null:
+			mini.set_coop_ownership_visual("none")
+
+
 func get_selected_player_id() -> int:
 	return _selected_player_id
 
@@ -781,6 +829,7 @@ func _get_or_create_piece(p: PlayerStateScript) -> AthleteMiniatureScript:
 	var mini: AthleteMiniatureScript = AthleteMiniatureScene.instantiate() as AthleteMiniatureScript
 	mini.name = "Piece_%d" % p.player_id
 	mini.setup(p.player_id, p.team_id, p.is_goalkeeper(), p.slot_index)
+	mini.set_display_name(p.player_name)
 	_apply_team_style_to_miniature(mini)
 	mini.set_selected(p.player_id == _selected_player_id)
 

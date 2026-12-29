@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Linguagem gráfica</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&amp;display=swap"><style>body{margin:0}</style></helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 64px; background: #0e2a22; color: #f2efe6; font-family: Archivo, sans-serif; display: flex; flex-direction: column; gap: 32px">
+<h1 style="margin: 0; font-size: 40px; font-stretch: 125%">03 · Linguagem gráfica</h1>
+<div style="display: flex; gap: 32px">
+<div style="display: flex; flex-direction: column; gap: 12px; font-size: 18px">
+<svg width="520" height="360" viewBox="0 0 520 360" role="img" aria-label="Tabuleiro tático com uma jogada"><defs><pattern id="t" width="65" height="60" patternUnits="userSpaceOnUse"><path d="M65 0H0V60" fill="none" stroke="#f2efe6" stroke-opacity=".22"></path></pattern></defs><rect width="520" height="360" fill="url(#t)"></rect><rect x="1" y="1" width="518" height="358" fill="none" stroke="#f2efe6" stroke-width="2"></rect><path d="M260 0V360" stroke="#f2efe6" stroke-width="2"></path><circle cx="260" cy="180" r="62" fill="none" stroke="#f2efe6" stroke-width="2"></circle><rect x="325" y="60" width="65" height="60" fill="#2f6b52"></rect><path d="M97 270L228 210L357 90" fill="none" stroke="#c9a45c" stroke-width="5" stroke-dasharray="12 8"></path><circle cx="97" cy="270" r="18" fill="#c9a45c"></circle><circle cx="228" cy="210" r="18" fill="#c9a45c"></circle><circle cx="422" cy="150" r="18" fill="#a5462f"></circle><path d="M357 74L373 90L357 106L341 90Z" fill="#f2efe6"></path></svg>
+<div><strong>Tabuleiro tático.</strong> O campo em casas. A linha tracejada conta a jogada.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; font-size: 18px; flex: 1">
+<svg width="520" height="360" viewBox="0 0 520 360" role="img" aria-label="Padrão de arcos de turno" style="background: #c9a45c"><defs><pattern id="a" width="104" height="120" patternUnits="userSpaceOnUse"><path d="M48 22A30 30 0 0 0 48 82M56 38A30 30 0 0 1 56 98" fill="none" stroke="#0e2a22" stroke-width="12"></path></pattern></defs><rect width="520" height="360" fill="url(#a)"></rect></svg>
+<div><strong>Padrão Turno.</strong> Os dois arcos do símbolo, repetidos.</div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; text-align: center; font-size: 18px">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; border: 1px solid #98743a"><svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#c9a45c" stroke-width="4"><path d="M6 42L40 8M22 8H40V26"></path></svg>Passe</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; border: 1px solid #98743a"><svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#c9a45c" stroke-width="4"><path d="M6 8H42V40H6M16 24L24 16L32 24L24 32Z"></path></svg>Chute</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; border: 1px solid #98743a"><svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#c9a45c" stroke-width="4"><path d="M24 4L42 12V26L24 44L6 26V12Z"></path></svg>Marcação</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; border: 1px solid #98743a"><svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#c9a45c" stroke-width="4"><path d="M20 8A16 16 0 0 0 20 40M28 8A16 16 0 0 1 28 40"></path></svg>Fim de turno</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

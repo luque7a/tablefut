@@ -158,8 +158,22 @@ func send_client_message(team_id: int, msg: Dictionary) -> Dictionary:
 
 
 func poll(delta: float) -> void:
-	if _room != null:
-		_room.poll(delta)
+	if _room == null:
+		return
+	_room.poll(delta)
+	if mode == HostMode.BOT_MATCH and active_bot != null and _room.match_state != null:
+		var left_slot: MatchRoomScript.PlayerSlot = _room.get_slot(SimConstantsScript.TeamSide.LEFT)
+		var right_slot: MatchRoomScript.PlayerSlot = _room.get_slot(SimConstantsScript.TeamSide.RIGHT)
+		if _room.room_state == MatchRoomScript.RoomState.PLANNING:
+			if left_slot != null and right_slot != null and left_slot.confirmed and not right_slot.confirmed:
+				var bot_orders: TurnOrdersScript = active_bot.generate_orders(_room.match_state, SimConstantsScript.TeamSide.RIGHT)
+				_room.submit_turn_orders(SimConstantsScript.TeamSide.RIGHT, bot_orders)
+		elif _room.room_state == MatchRoomScript.RoomState.PENALTY_PLANNING:
+			if left_slot != null and right_slot != null and left_slot.penalty_submitted and not right_slot.penalty_submitted:
+				var kick_team: int = _room.penalty_shootout.next_kicking_team if _room.penalty_shootout != null else SimConstantsScript.TeamSide.LEFT
+				var bot_is_kicker: bool = (kick_team == SimConstantsScript.TeamSide.RIGHT)
+				var bot_y: float = active_bot.choose_penalty_y(_room.match_state, SimConstantsScript.TeamSide.RIGHT, bot_is_kicker)
+				_room.submit_penalty_choice(SimConstantsScript.TeamSide.RIGHT, bot_y)
 
 
 func pop_messages(team_id: int) -> Array[Dictionary]:

@@ -11,11 +11,13 @@ enum MatchMode {
 	BOT_MATCH = 1,
 	TUTORIAL = 2,
 	ONLINE_PVP = 3,
+	ONLINE_TEAM_COOP = 4,
 }
 
 const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const PlayerPresetScript: GDScript = preload("res://core_sim/player_preset.gd")
 const TeamPresetScript: GDScript = preload("res://core_sim/team_preset.gd")
+const PhaseOrderScript: GDScript = preload("res://core_sim/phase_order.gd")
 const TurnOrdersScript: GDScript = preload("res://core_sim/turn_orders.gd")
 const TurnRecorderScript: GDScript = preload("res://core_sim/turn_recorder.gd")
 const PacketCodecScript: GDScript = preload("res://core_sim/packet_codec.gd")
@@ -44,10 +46,14 @@ const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_
 const NetClientScript: GDScript = preload("res://client/net_client.gd")
 const LocalHostManagerScript: GDScript = preload("res://client/local_host_manager.gd")
 const MultiplayerLobbyScript: GDScript = preload("res://client/multiplayer_lobby.gd")
+const TeamLobbyUIScript: GDScript = preload("res://client/team_lobby_ui.gd")
+const TeamRosterAllocatorScript: GDScript = preload("res://server/team_roster_allocator.gd")
 const MatchStateScript: GDScript = preload("res://core_sim/match_state.gd")
 const PlayerStateScript: GDScript = preload("res://core_sim/player_state.gd")
 const PresetValidatorScript: GDScript = preload("res://core_sim/preset_validator.gd")
 const PresetSerializerScript: GDScript = preload("res://core_sim/preset_serializer.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+const FUTIC_END_TURN_ICON_PATH: String = "res://client/assets/brand/icon_end_turn.svg"
 
 var pitch_view: PitchViewScript = null
 var camera_rig: CameraRigScript = null
@@ -66,6 +72,7 @@ var game_settings: GameSettingsScript = null
 var net_client: NetClientScript = null
 var local_host_manager: LocalHostManagerScript = null
 var multiplayer_lobby: MultiplayerLobbyScript = null
+var team_lobby_ui: TeamLobbyUIScript = null
 
 var match_mode: int = MatchMode.SANDBOX
 var active_bot_profile_id: String = BotBaseScript.PROFILE_DEFENSIVE_COUNTER
@@ -111,6 +118,9 @@ var _btn_pass_height: Button = null
 var _btn_slide_tackle: Button = null
 var _btn_camera_toggle: Button = null
 var _btn_ghost_toggle: Button = null
+var _skills_hud_panel: PanelContainer = null
+var _cooldowns_peek_panel: PanelContainer = null
+var _cooldowns_peek_content: HBoxContainer = null
 
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
@@ -134,6 +144,7 @@ var _pending_finish_msg: Dictionary = {}
 var _pending_penalty_active: bool = false
 var _opened_customizer_from_menu: bool = false
 var _opened_customizer_from_lobby: bool = false
+var _opened_customizer_from_team_lobby: bool = false
 var _last_tutorial_feedback: String = ""
 var _last_tutorial_completed: bool = false
 
@@ -146,7 +157,8 @@ var _online_session_token: String = ""
 var _online_public_ws_url: String = ""
 var _online_is_host: bool = false
 var _online_clocks_enabled: bool = true
-var _online_turn_max_sec: float = 25.0
+var _online_turn_max_sec: float = 50.0
+var _online_bank_max_sec: float = 120.0
 var _online_turn_submitted: bool = false
 var _online_opponent_ready: bool = false
 var _online_self_preset_locked: bool = false
@@ -160,6 +172,18 @@ var _online_penalty_score_right: int = 0
 var _online_pending_create_rules: Dictionary = {}
 var _online_pending_join_code: String = ""
 var _online_pending_reconnect: Dictionary = {}
+var _coop_active: bool = false
+var _coop_self_peer_id: int = -1
+var _coop_shared_gk_on_five: bool = false
+var _coop_shared_gk_active: bool = false
+var _coop_pid_to_owner: Dictionary = {}
+var _coop_peer_meta: Dictionary = {}
+var _coop_ready_count: int = 0
+var _coop_online_count: int = 0
+var _coop_pending_create_opts: Dictionary = {}
+var _coop_pending_join_code: String = ""
+var _coop_dirty_drafts: Dictionary = {} # player_id -> {"p1": PhaseOrder, "p2": PhaseOrder}
+var _coop_draft_throttle_accum: float = 0.0
 var _forfeit_confirm_timer: float = 0.0
 var _online_club_left: String = "Azul"
 var _online_club_right: String = "Vermelho"
@@ -183,11 +207,12 @@ func _ready() -> void:
 			"sandbox":
 				start_sandbox_mode(custom_p)
 			"multiplayer_lobby":
-				_start_local_sandbox_match()
 				open_multiplayer_lobby()
 				var inv: String = str(launch.get("invite", ""))
 				if not inv.is_empty() and multiplayer_lobby != null:
 					multiplayer_lobby.prefill_invite(inv)
+			"team_coop_lobby":
+				open_team_coop_lobby()
 			"reconnect":
 				_start_local_sandbox_match()
 				_on_menu_reconnect_requested()
@@ -214,6 +239,76 @@ func _process(delta: float) -> void:
 		_forfeit_confirm_timer = maxf(0.0, _forfeit_confirm_timer - delta)
 		if _forfeit_confirm_timer <= 0.0 and _btn_forfeit != null:
 			_btn_forfeit.text = "Desistir"
+	if _coop_active and not _coop_dirty_drafts.is_empty():
+		_coop_draft_throttle_accum += delta
+		if _coop_draft_throttle_accum >= 0.10:
+			_coop_draft_throttle_accum = 0.0
+			_flush_coop_draft_updates()
+	_poll_bot_match_clocks(delta)
+
+
+func _poll_bot_match_clocks(delta: float) -> void:
+	if match_mode != MatchMode.BOT_MATCH or local_host == null:
+		return
+	var room: MatchRoomScript = local_host.get_room()
+	if room == null or not room.config.clocks_enabled:
+		return
+	if room.room_state != MatchRoomScript.RoomState.PLANNING:
+		return
+	var modal_open: bool = (
+		(main_menu != null and main_menu.visible)
+		or (pause_menu != null and pause_menu.visible)
+		or (customization_menu != null and customization_menu.visible)
+		or (multiplayer_lobby != null and multiplayer_lobby.visible)
+		or (team_lobby_ui != null and team_lobby_ui.visible)
+	)
+	if modal_open:
+		return
+	if playback_controller != null and playback_controller.is_playing():
+		return
+	if cinematic_replay != null and cinematic_replay.is_replaying():
+		return
+
+	local_host.poll(delta)
+	var msgs: Array[Dictionary] = local_host.pop_messages(SimConstantsScript.TeamSide.LEFT)
+	local_host.pop_messages(SimConstantsScript.TeamSide.RIGHT)
+
+	var resolved_b64: String = ""
+	var resolved_turn: int = 0
+	var direct_finish: Dictionary = {}
+	for m: Dictionary in msgs:
+		var m_type: String = str(m.get("type", ""))
+		var payload: Dictionary = m.get("payload", {}) as Dictionary
+		if m_type == ServerProtocolScript.MSG_TURN_RESOLVED:
+			resolved_b64 = str(payload.get("packet_b64", ""))
+			resolved_turn = int(payload.get("turn_number", 0))
+		elif m_type == ServerProtocolScript.MSG_MATCH_FINISHED:
+			if not resolved_b64.is_empty():
+				_pending_finish_msg = m
+			else:
+				direct_finish = m
+		elif m_type == ServerProtocolScript.MSG_PENALTY_STARTED:
+			_pending_penalty_active = true
+
+	if not resolved_b64.is_empty():
+		_on_sandbox_turn_packet_ready(resolved_b64, resolved_turn)
+		return
+	if not direct_finish.is_empty():
+		if input_controller != null:
+			input_controller.input_enabled = false
+		if match_hud != null:
+			match_hud.handle_server_message(direct_finish)
+		return
+
+	var left_slot: MatchRoomScript.PlayerSlot = room.get_slot(SimConstantsScript.TeamSide.LEFT)
+	if match_hud != null and left_slot != null:
+		match_hud.update_clocks(
+			left_slot.turn_remaining,
+			left_slot.bank_remaining,
+			true,
+			room.config.turn_time_seconds,
+			room.config.bank_time_seconds
+		)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -248,7 +343,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if vp_a != null:
 					vp_a.set_input_as_handled()
 		return
-	if (main_menu != null and main_menu.visible) or (customization_menu != null and customization_menu.visible) or (multiplayer_lobby != null and multiplayer_lobby.visible):
+	if (main_menu != null and main_menu.visible) or (customization_menu != null and customization_menu.visible) or (multiplayer_lobby != null and multiplayer_lobby.visible) or (team_lobby_ui != null and team_lobby_ui.visible):
 		return
 
 	if cinematic_replay != null and cinematic_replay.is_replaying():
@@ -386,18 +481,6 @@ func _build_nodes() -> void:
 	add_child(sandbox_mode)
 	local_host = sandbox_mode.get_host()
 
-	net_client = NetClientScript.new()
-	net_client.name = "NetClient"
-	add_child(net_client)
-	net_client.connected.connect(_on_net_connected)
-	net_client.disconnected.connect(_on_net_disconnected)
-	net_client.message_received.connect(_on_net_message_received)
-	net_client.connection_error.connect(_on_net_connection_error)
-	net_client.latency_updated.connect(func(_ms: int) -> void: _refresh_online_side_label())
-	net_client.reconnecting.connect(func(attempt: int, secs: float) -> void:
-		show_toast("Reconectando (tentativa %d) — %ds restantes..." % [attempt, int(ceil(secs))], true)
-	)
-
 	local_host_manager = LocalHostManagerScript.new()
 	local_host_manager.name = "LocalHostManager"
 	add_child(local_host_manager)
@@ -410,6 +493,18 @@ func _build_nodes() -> void:
 	)
 	tun.download_finished.connect(_on_cloudflared_download_finished)
 
+	net_client = NetClientScript.new()
+	net_client.name = "NetClient"
+	add_child(net_client)
+	net_client.connected.connect(_on_net_connected)
+	net_client.disconnected.connect(_on_net_disconnected)
+	net_client.message_received.connect(_on_net_message_received)
+	net_client.connection_error.connect(_on_net_connection_error)
+	net_client.latency_updated.connect(func(_ms: int) -> void: _refresh_online_side_label())
+	net_client.reconnecting.connect(func(attempt: int, secs: float) -> void:
+		show_toast("Reconectando (tentativa %d) — %ds restantes..." % [attempt, int(ceil(secs))], true)
+	)
+
 	var hud: CanvasLayer = CanvasLayer.new()
 	hud.name = "GreyboxHUD"
 	_hud_layer = hud
@@ -421,6 +516,8 @@ func _build_nodes() -> void:
 	_btn_menu.position = Vector2(14.0, 10.0)
 	_btn_menu.custom_minimum_size = Vector2(78.0, 26.0)
 	_btn_menu.focus_mode = Control.FOCUS_NONE
+	_btn_menu.theme = FuticBrandScript.get_theme()
+	FuticBrandScript.apply_secondary_button(_btn_menu, 8, 2)
 	_btn_menu.pressed.connect(func() -> void: open_pause_menu("pause"))
 	hud.add_child(_btn_menu)
 
@@ -430,6 +527,8 @@ func _build_nodes() -> void:
 	_btn_audio_settings.position = Vector2(98.0, 10.0)
 	_btn_audio_settings.custom_minimum_size = Vector2(82.0, 26.0)
 	_btn_audio_settings.focus_mode = Control.FOCUS_NONE
+	_btn_audio_settings.theme = FuticBrandScript.get_theme()
+	FuticBrandScript.apply_secondary_button(_btn_audio_settings, 8, 2)
 	_btn_audio_settings.pressed.connect(func() -> void: open_pause_menu("settings"))
 	hud.add_child(_btn_audio_settings)
 
@@ -439,7 +538,8 @@ func _build_nodes() -> void:
 	_btn_forfeit.position = Vector2(186.0, 10.0)
 	_btn_forfeit.custom_minimum_size = Vector2(80.0, 26.0)
 	_btn_forfeit.focus_mode = Control.FOCUS_NONE
-	_btn_forfeit.modulate = Color(1.0, 0.62, 0.58, 1.0)
+	_btn_forfeit.theme = FuticBrandScript.get_theme()
+	FuticBrandScript.apply_alert_button(_btn_forfeit, 8, 2)
 	_btn_forfeit.visible = false
 	_btn_forfeit.pressed.connect(_on_forfeit_button_pressed)
 	hud.add_child(_btn_forfeit)
@@ -449,7 +549,7 @@ func _build_nodes() -> void:
 	_online_side_label.position = Vector2(14.0, 44.0)
 	_online_side_label.size = Vector2(680.0, 24.0)
 	_online_side_label.add_theme_font_size_override("font_size", 13)
-	_online_side_label.modulate = Color(0.98, 0.90, 0.45, 1.0)
+	_online_side_label.modulate = FuticBrandScript.GOLD
 	_online_side_label.visible = false
 	hud.add_child(_online_side_label)
 
@@ -482,10 +582,50 @@ func _build_nodes() -> void:
 	cooldowns_label.visible = false
 	hud.add_child(cooldowns_label)
 
+	_cooldowns_peek_panel = PanelContainer.new()
+	_cooldowns_peek_panel.name = "CooldownsPeekPanel"
+	_cooldowns_peek_panel.position = Vector2(14.0, 128.0)
+	_cooldowns_peek_panel.custom_minimum_size = Vector2(740.0, 0.0)
+	_cooldowns_peek_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cooldowns_peek_panel.visible = false
+	_cooldowns_peek_panel.add_theme_stylebox_override(
+		"panel",
+		_make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.96), FuticBrandScript.GOLD, 3)
+	)
+	_cooldowns_peek_panel.theme = FuticBrandScript.get_theme()
+	hud.add_child(_cooldowns_peek_panel)
+
+	var cd_vbox: VBoxContainer = VBoxContainer.new()
+	cd_vbox.add_theme_constant_override("separation", 6)
+	_cooldowns_peek_panel.add_child(cd_vbox)
+
+	var cd_title: Label = Label.new()
+	cd_title.text = "COOLDOWNS DOS 12 ATLETAS (Espaço)"
+	cd_title.add_theme_font_size_override("font_size", 13)
+	cd_title.modulate = FuticBrandScript.GOLD
+	cd_vbox.add_child(cd_title)
+
+	_cooldowns_peek_content = HBoxContainer.new()
+	_cooldowns_peek_content.name = "CooldownsPeekColumns"
+	_cooldowns_peek_content.add_theme_constant_override("separation", 10)
+	cd_vbox.add_child(_cooldowns_peek_content)
+
+	_skills_hud_panel = PanelContainer.new()
+	_skills_hud_panel.name = "SkillsHudPanel"
+	_skills_hud_panel.position = Vector2(14.0, 198.0)
+	_skills_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skills_hud_panel.theme = FuticBrandScript.get_theme()
+	_skills_hud_panel.add_theme_stylebox_override(
+		"panel",
+		_make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.92), FuticBrandScript.BRONZE, 3)
+	)
+	hud.add_child(_skills_hud_panel)
+
 	skills_label = Label.new()
 	skills_label.name = "SkillsHudLabel"
-	skills_label.position = Vector2(14.0, 198.0)
-	hud.add_child(skills_label)
+	skills_label.add_theme_font_size_override("font_size", 12)
+	skills_label.modulate = FuticBrandScript.CHALK
+	_skills_hud_panel.add_child(skills_label)
 
 	_btn_open_customizer = Button.new()
 	_btn_open_customizer.name = "OpenCustomizerButton"
@@ -549,6 +689,7 @@ func _build_nodes() -> void:
 	main_menu.sandbox_requested.connect(_on_menu_sandbox_requested)
 	main_menu.customize_requested.connect(_on_menu_customize_requested)
 	main_menu.multiplayer_requested.connect(open_multiplayer_lobby)
+	main_menu.team_coop_requested.connect(open_team_coop_lobby)
 	main_menu.reconnect_session_requested.connect(_on_menu_reconnect_requested)
 	main_menu.quit_requested.connect(_on_menu_quit_requested)
 	_menu_layer.add_child(main_menu)
@@ -579,6 +720,7 @@ func _build_nodes() -> void:
 	multiplayer_lobby.build_ui()
 	multiplayer_lobby.close_requested.connect(_on_lobby_close_requested)
 	multiplayer_lobby.open_customizer_requested.connect(_on_lobby_open_customizer_requested)
+	multiplayer_lobby.team_coop_mode_requested.connect(open_team_coop_lobby)
 	multiplayer_lobby.host_room_requested.connect(_on_lobby_host_room_requested)
 	multiplayer_lobby.join_room_requested.connect(_on_lobby_join_room_requested)
 	multiplayer_lobby.lock_preset_requested.connect(_on_lobby_lock_preset_requested)
@@ -589,6 +731,49 @@ func _build_nodes() -> void:
 			player_profile.set_nickname(new_nick, true)
 	)
 	_lobby_layer.add_child(multiplayer_lobby)
+
+	team_lobby_ui = TeamLobbyUIScript.new()
+	team_lobby_ui.name = "TeamLobbyUI"
+	team_lobby_ui.visible = false
+	team_lobby_ui.build_ui()
+	team_lobby_ui.close_requested.connect(func() -> void:
+		if not _online_room_id.is_empty():
+			_leave_online_room_and_cleanup(true)
+		team_lobby_ui.visible = false
+		open_multiplayer_lobby()
+	)
+	team_lobby_ui.open_customizer_requested.connect(func() -> void:
+		_opened_customizer_from_team_lobby = true
+		team_lobby_ui.visible = false
+		if customization_menu != null:
+			customization_menu.visible = true
+		_sync_overlay_visibility()
+	)
+	team_lobby_ui.create_team_room_requested.connect(_on_team_lobby_create_requested)
+	team_lobby_ui.join_team_room_requested.connect(_on_team_lobby_join_requested)
+	team_lobby_ui.switch_side_requested.connect(func(tid: int) -> void:
+		if net_client != null:
+			net_client.send_message(ServerProtocolScript.MSG_TEAM_SWITCH_SIDE, {"team_id": tid}, _online_room_id)
+	)
+	team_lobby_ui.swap_athletes_requested.connect(func(a: int, b: int) -> void:
+		if net_client != null:
+			net_client.send_message(ServerProtocolScript.MSG_TEAM_SWAP_ATHLETES, {"athlete_a": a, "athlete_b": b}, _online_room_id)
+	)
+	team_lobby_ui.toggle_shared_gk_requested.connect(func(en: bool) -> void:
+		if net_client != null:
+			net_client.send_message(ServerProtocolScript.MSG_TEAM_TOGGLE_SHARED_GK, {"enabled": en}, _online_room_id)
+	)
+	team_lobby_ui.lock_team_preset_requested.connect(func(p: TeamPresetScript) -> void:
+		if net_client != null:
+			net_client.send_message(ServerProtocolScript.MSG_TEAM_LOCK_PRESET, {"preset": ServerProtocolScript.team_preset_to_dict(p)}, _online_room_id)
+	)
+	team_lobby_ui.leave_room_requested.connect(_on_lobby_leave_room_requested)
+	team_lobby_ui.download_cloudflared_requested.connect(_on_lobby_download_cloudflared_requested)
+	team_lobby_ui.nickname_changed.connect(func(new_nick: String) -> void:
+		if player_profile != null:
+			player_profile.set_nickname(new_nick, true)
+	)
+	_lobby_layer.add_child(team_lobby_ui)
 
 	_build_audio_settings_modal()
 
@@ -614,12 +799,13 @@ func _build_nodes() -> void:
 		_refresh_status_label()
 		_refresh_pass_config_panel()
 	)
-	input_controller.slide_tackle_armed_changed.connect(func(_a: bool) -> void: _refresh_status_label())
+	input_controller.slide_tackle_armed_changed.connect(func(_a: bool) -> void: _refresh_views_and_labels())
 	input_controller.skill_armed_changed.connect(func(_s: String, _c: int) -> void: _refresh_status_label())
 	input_controller.turn_confirmed.connect(_on_turn_confirmed)
 	input_controller.input_rejected.connect(_on_input_rejected)
 	input_controller.drag_preview_changed.connect(_on_drag_preview_changed)
 	input_controller.pass_aim_armed_changed.connect(_on_pass_aim_armed_changed)
+	input_controller.local_draft_changed.connect(_on_local_coop_draft_changed)
 
 	tactical_overlays.space_peek_changed.connect(func(_a: bool) -> void: _refresh_views_and_labels())
 	ghost_preview.toggled.connect(func(_e: bool) -> void: _refresh_views_and_labels())
@@ -629,6 +815,7 @@ func _build_nodes() -> void:
 	sandbox_mode.state_changed.connect(_on_sandbox_state_changed)
 	sandbox_mode.turn_packet_ready.connect(_on_sandbox_turn_packet_ready)
 
+	playback_controller.frame_updated.connect(_on_playback_frame_updated)
 	playback_controller.playback_finished.connect(_on_playback_finished)
 	cinematic_replay.replay_started.connect(_on_cinematic_replay_started)
 	cinematic_replay.replay_finished.connect(_on_cinematic_replay_finished)
@@ -647,7 +834,8 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_action_bar_panel.offset_right = -14.0
 	_action_bar_panel.offset_top = -88.0
 	_action_bar_panel.offset_bottom = -8.0
-	var bar_style: StyleBoxFlat = _make_hud_panel_style(Color(0.07, 0.10, 0.15, 0.90), Color(0.28, 0.42, 0.60, 0.92), 8)
+	var bar_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.94), FuticBrandScript.BRONZE, 3)
+	_action_bar_panel.theme = FuticBrandScript.get_theme()
 	_action_bar_panel.add_theme_stylebox_override("panel", bar_style)
 	hud.add_child(_action_bar_panel)
 
@@ -687,7 +875,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	tip_lbl.clip_text = true
 	tip_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tip_lbl.add_theme_font_size_override("font_size", 12)
-	tip_lbl.modulate = Color(0.76, 0.85, 0.95, 1.0)
+	tip_lbl.modulate = FuticBrandScript.PARCHMENT
 	tip_lbl.text = "Arraste atleta: Etapa 1 | RMB (ou Shift+Esq) no atleta: Etapa 2 | 2x Esq/RMB: Passe/Chute | RMB vazio/Scroll: Câmera"
 	_controls_tip_label = tip_lbl
 	skill_row.add_child(tip_lbl)
@@ -699,11 +887,13 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 
 	_btn_confirm_turn = Button.new()
 	_btn_confirm_turn.name = "ConfirmTurnButton"
-	_btn_confirm_turn.text = "▶ CONFIRMAR TURNO (Enter)"
+	_btn_confirm_turn.text = "CONFIRMAR TURNO (Enter)"
+	_btn_confirm_turn.icon = FuticBrandScript.load_brand_icon(FUTIC_END_TURN_ICON_PATH, 20)
+	_btn_confirm_turn.expand_icon = true
 	_btn_confirm_turn.custom_minimum_size = Vector2(204.0, 32.0)
 	_btn_confirm_turn.add_theme_font_size_override("font_size", 13)
 	_btn_confirm_turn.focus_mode = Control.FOCUS_NONE
-	_btn_confirm_turn.modulate = Color(0.72, 1.0, 0.78, 1.0)
+	FuticBrandScript.apply_primary_cta(_btn_confirm_turn, 10, 5)
 	_btn_confirm_turn.pressed.connect(func() -> void:
 		if input_controller != null and input_controller.input_enabled:
 			input_controller.confirm_turn()
@@ -716,6 +906,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_undo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_undo.add_theme_font_size_override("font_size", 13)
 	_btn_undo.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_secondary_button(_btn_undo, 8, 5)
 	_btn_undo.pressed.connect(func() -> void:
 		if input_controller != null and input_controller.input_enabled:
 			input_controller.undo_last_order()
@@ -728,6 +919,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_clear_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_clear_player.add_theme_font_size_override("font_size", 13)
 	_btn_clear_player.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_alert_button(_btn_clear_player, 8, 5)
 	_btn_clear_player.pressed.connect(func() -> void:
 		if input_controller != null and input_controller.input_enabled:
 			input_controller.clear_selected_player_orders()
@@ -740,6 +932,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_pass_height.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_pass_height.add_theme_font_size_override("font_size", 13)
 	_btn_pass_height.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_secondary_button(_btn_pass_height, 8, 5)
 	_btn_pass_height.pressed.connect(func() -> void:
 		if input_controller != null and input_controller.input_enabled:
 			input_controller.toggle_pass_height()
@@ -752,6 +945,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_slide_tackle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_slide_tackle.add_theme_font_size_override("font_size", 13)
 	_btn_slide_tackle.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_secondary_button(_btn_slide_tackle, 8, 5)
 	_btn_slide_tackle.pressed.connect(func() -> void:
 		if input_controller != null and input_controller.input_enabled:
 			input_controller.toggle_slide_tackle_mode()
@@ -764,6 +958,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_camera_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_camera_toggle.add_theme_font_size_override("font_size", 13)
 	_btn_camera_toggle.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_secondary_button(_btn_camera_toggle, 8, 5)
 	_btn_camera_toggle.pressed.connect(func() -> void:
 		if camera_rig != null:
 			camera_rig.toggle_mode()
@@ -776,6 +971,7 @@ func _build_tactical_action_bar(hud: CanvasLayer) -> void:
 	_btn_ghost_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_ghost_toggle.add_theme_font_size_override("font_size", 13)
 	_btn_ghost_toggle.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_secondary_button(_btn_ghost_toggle, 8, 5)
 	_btn_ghost_toggle.pressed.connect(func() -> void:
 		if ghost_preview != null:
 			ghost_preview.toggle()
@@ -796,7 +992,8 @@ func _build_pass_config_panel(hud: CanvasLayer) -> void:
 	_pass_config_panel.offset_top = -132.0
 	_pass_config_panel.offset_bottom = -94.0
 	_pass_config_panel.visible = false
-	var pass_style: StyleBoxFlat = _make_hud_panel_style(Color(0.06, 0.16, 0.12, 0.94), Color(0.26, 0.86, 0.48, 0.96), 8)
+	var pass_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.FIELD, 0.96), FuticBrandScript.GOLD, 3)
+	_pass_config_panel.theme = FuticBrandScript.get_theme()
 	_pass_config_panel.add_theme_stylebox_override("panel", pass_style)
 	hud.add_child(_pass_config_panel)
 
@@ -884,8 +1081,9 @@ func _build_audio_settings_modal() -> void:
 	_audio_settings_modal.offset_right = 0.0
 	_audio_settings_modal.offset_bottom = 0.0
 	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = Color(0.04, 0.06, 0.10, 0.72)
+	bg_style.bg_color = Color(FuticBrandScript.NIGHT_TURF, 0.76)
 	_audio_settings_modal.add_theme_stylebox_override("panel", bg_style)
+	_audio_settings_modal.theme = FuticBrandScript.get_theme()
 	_settings_layer.add_child(_audio_settings_modal)
 
 	var center: CenterContainer = CenterContainer.new()
@@ -895,7 +1093,7 @@ func _build_audio_settings_modal() -> void:
 	var card: PanelContainer = PanelContainer.new()
 	card.name = "AudioSettingsModalCard"
 	card.custom_minimum_size = Vector2(520.0, 0.0)
-	var card_style: StyleBoxFlat = _make_hud_panel_style(Color(0.08, 0.12, 0.18, 0.98), Color(0.24, 0.62, 1.0, 0.92), 12)
+	var card_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.98), FuticBrandScript.BRONZE, 3)
 	card_style.content_margin_left = 20
 	card_style.content_margin_right = 20
 	card_style.content_margin_top = 16
@@ -951,7 +1149,8 @@ func _build_toast_banner(hud: CanvasLayer) -> void:
 	_toast_panel.offset_bottom = -138.0
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.visible = false
-	var toast_style: StyleBoxFlat = _make_hud_panel_style(Color(0.26, 0.08, 0.08, 0.94), Color(0.95, 0.35, 0.30, 1.0), 8)
+	var toast_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.ALERT, 0.95), FuticBrandScript.GOLD, 3)
+	_toast_panel.theme = FuticBrandScript.get_theme()
 	_toast_panel.add_theme_stylebox_override("panel", toast_style)
 	hud.add_child(_toast_panel)
 
@@ -973,7 +1172,8 @@ func _build_tutorial_panel(hud: CanvasLayer) -> void:
 	_tutorial_panel.offset_top = 12.0
 	_tutorial_panel.offset_bottom = 152.0
 	_tutorial_panel.visible = false
-	var tut_style: StyleBoxFlat = _make_hud_panel_style(Color(0.08, 0.12, 0.18, 0.94), Color(0.98, 0.78, 0.24, 0.95), 8)
+	var tut_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.95), FuticBrandScript.GOLD, 3)
+	_tutorial_panel.theme = FuticBrandScript.get_theme()
 	_tutorial_panel.add_theme_stylebox_override("panel", tut_style)
 	hud.add_child(_tutorial_panel)
 
@@ -984,7 +1184,7 @@ func _build_tutorial_panel(hud: CanvasLayer) -> void:
 	_tutorial_title_label = Label.new()
 	_tutorial_title_label.name = "TutorialTitleLabel"
 	_tutorial_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tutorial_title_label.modulate = Color(0.98, 0.86, 0.40, 1.0)
+	_tutorial_title_label.modulate = FuticBrandScript.GOLD
 	t_vbox.add_child(_tutorial_title_label)
 
 	_tutorial_instruction_label = Label.new()
@@ -1032,7 +1232,8 @@ func _build_penalty_panel(hud: CanvasLayer) -> void:
 	_penalty_panel.offset_top = -90.0
 	_penalty_panel.offset_bottom = 90.0
 	_penalty_panel.visible = false
-	var pen_style: StyleBoxFlat = _make_hud_panel_style(Color(0.08, 0.11, 0.17, 0.96), Color(0.95, 0.72, 0.20, 1.0), 10)
+	var pen_style: StyleBoxFlat = _make_hud_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.GOLD, 3)
+	_penalty_panel.theme = FuticBrandScript.get_theme()
 	_penalty_panel.add_theme_stylebox_override("panel", pen_style)
 	hud.add_child(_penalty_panel)
 
@@ -1107,11 +1308,42 @@ func _make_hud_panel_style(bg_col: Color, border_col: Color, radius: int) -> Sty
 	return st
 
 
+func _make_hud_btn_style(bg_col: Color, border_col: Color, radius: int = 8, pad_x: int = 8, pad_y: int = 4, border_w: int = 1) -> StyleBoxFlat:
+	var st: StyleBoxFlat = StyleBoxFlat.new()
+	st.bg_color = bg_col
+	st.border_color = border_col
+	st.set_border_width_all(border_w)
+	st.set_corner_radius_all(radius)
+	st.content_margin_left = pad_x
+	st.content_margin_right = pad_x
+	st.content_margin_top = pad_y
+	st.content_margin_bottom = pad_y
+	return st
+
+
+func _apply_hud_btn_state_style(
+	btn: Button,
+	bg: Color,
+	border: Color,
+	hover_bg: Color,
+	radius: int = 8,
+	pad_x: int = 8,
+	pad_y: int = 4,
+	border_w: int = 1
+) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", _make_hud_btn_style(bg, border, radius, pad_x, pad_y, border_w))
+	btn.add_theme_stylebox_override("hover", _make_hud_btn_style(hover_bg, border.lightened(0.18), radius, pad_x, pad_y, border_w))
+	btn.add_theme_stylebox_override("pressed", _make_hud_btn_style(bg.darkened(0.12), border.lightened(0.25), radius, pad_x, pad_y, border_w))
+	btn.add_theme_stylebox_override("disabled", _make_hud_btn_style(bg, border, radius, pad_x, pad_y, border_w))
+
+
 # ------------------------------------------------------------------------------
 # Mode Lifecycle & Menu Flow
 # ------------------------------------------------------------------------------
 func get_active_match_state() -> MatchStateScript:
-	if match_mode == MatchMode.ONLINE_PVP:
+	if match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP:
 		return _online_state
 	if match_mode == MatchMode.TUTORIAL:
 		return tutorial_manager.host.get_match_state() if tutorial_manager != null and tutorial_manager.host != null else null
@@ -1122,7 +1354,7 @@ func get_active_match_state() -> MatchStateScript:
 
 func _sync_overlay_visibility() -> void:
 	var menu_open: bool = (main_menu != null and main_menu.visible)
-	var lobby_open: bool = (multiplayer_lobby != null and multiplayer_lobby.visible)
+	var lobby_open: bool = (multiplayer_lobby != null and multiplayer_lobby.visible) or (team_lobby_ui != null and team_lobby_ui.visible)
 	var cust_open: bool = (customization_menu != null and customization_menu.visible)
 	var modal_open: bool = (_audio_settings_modal != null and _audio_settings_modal.visible)
 	var pause_open: bool = (pause_menu != null and pause_menu.visible)
@@ -1132,12 +1364,17 @@ func _sync_overlay_visibility() -> void:
 	if match_hud != null:
 		match_hud.visible = match_ui_visible
 	if _btn_forfeit != null:
-		_btn_forfeit.visible = (match_ui_visible and match_mode == MatchMode.ONLINE_PVP)
+		_btn_forfeit.visible = (match_ui_visible and (match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP))
 	if _online_side_label != null:
-		_online_side_label.visible = (match_ui_visible and match_mode == MatchMode.ONLINE_PVP)
-	if not match_ui_visible and input_controller != null:
-		input_controller.cancel_drag()
-		input_controller.input_enabled = false
+		_online_side_label.visible = (match_ui_visible and (match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP))
+	if not match_ui_visible:
+		if _cooldowns_peek_panel != null:
+			_cooldowns_peek_panel.visible = false
+		if _skills_hud_panel != null:
+			_skills_hud_panel.visible = false
+		if input_controller != null:
+			input_controller.cancel_drag()
+			input_controller.input_enabled = false
 		if tactical_overlays != null:
 			tactical_overlays.set_hover_cell(null)
 
@@ -1191,7 +1428,7 @@ func _on_pause_restart_requested() -> void:
 func return_to_main_menu_scene() -> void:
 	if pause_menu != null:
 		pause_menu.close_pause()
-	if match_mode == MatchMode.ONLINE_PVP or not _online_room_id.is_empty():
+	if match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP or not _online_room_id.is_empty():
 		_leave_online_room_and_cleanup(true)
 	if is_inside_tree() and get_tree() != null and get_tree().current_scene == self:
 		get_tree().change_scene_to_file("res://client/main_menu.tscn")
@@ -1256,6 +1493,8 @@ func show_main_menu() -> void:
 		customization_menu.visible = false
 	if multiplayer_lobby != null:
 		multiplayer_lobby.visible = false
+	if team_lobby_ui != null:
+		team_lobby_ui.visible = false
 	if _tutorial_panel != null:
 		_tutorial_panel.visible = false
 	if _penalty_panel != null:
@@ -1363,6 +1602,10 @@ func start_bot_match(
 		match_hud.reset_stats()
 		match_hud.hide_match_finished()
 		match_hud.sync_match_state(st)
+		if cfg.clocks_enabled:
+			match_hud.update_clocks(cfg.turn_time_seconds, cfg.bank_time_seconds, true, cfg.turn_time_seconds, cfg.bank_time_seconds)
+		else:
+			match_hud.set_clocks_disabled_display()
 		match_hud.show_phase_transition("PARTIDA VS BOT", "Seu time vs Bot — Turno 1", Color(0.24, 0.78, 0.42), 1.8)
 	if tactical_audio != null:
 		tactical_audio.on_match_whistle("kickoff")
@@ -1591,6 +1834,13 @@ func _on_customizer_launch_bot_match(preset: TeamPresetScript) -> void:
 func _on_customizer_closed() -> void:
 	if customization_menu != null:
 		customization_menu.visible = false
+	if _opened_customizer_from_team_lobby:
+		_opened_customizer_from_team_lobby = false
+		if team_lobby_ui != null:
+			team_lobby_ui.set_available_presets(_collect_saved_presets())
+			team_lobby_ui.visible = true
+		_sync_overlay_visibility()
+		return
 	if _opened_customizer_from_lobby:
 		_opened_customizer_from_lobby = false
 		if multiplayer_lobby != null:
@@ -1608,7 +1858,7 @@ func _on_customizer_closed() -> void:
 			input_controller.input_enabled = not sandbox_mode.placement_mode
 		elif match_mode == MatchMode.TUTORIAL:
 			input_controller.input_enabled = not _last_tutorial_completed
-		elif match_mode == MatchMode.ONLINE_PVP:
+		elif match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP:
 			input_controller.input_enabled = (not _online_turn_submitted and not _online_in_tech_pause and not _online_waiting_planning_ack)
 		else:
 			input_controller.input_enabled = true
@@ -1642,7 +1892,7 @@ func _on_menu_quit_requested() -> void:
 
 
 func _on_match_hud_rematch() -> void:
-	if match_mode == MatchMode.ONLINE_PVP:
+	if match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP:
 		if net_client != null:
 			net_client.send_message(ServerProtocolScript.MSG_REQUEST_REMATCH, {}, _online_room_id)
 		if match_hud != null:
@@ -1657,7 +1907,7 @@ func _on_match_hud_rematch() -> void:
 
 
 func _on_match_hud_closed() -> void:
-	if match_mode == MatchMode.ONLINE_PVP:
+	if match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP:
 		_leave_online_room_and_cleanup(true)
 		return_to_main_menu_scene()
 		return
@@ -1679,6 +1929,140 @@ func _collect_saved_presets() -> Array[TeamPresetScript]:
 	return out
 
 
+func open_team_coop_lobby() -> void:
+	if main_menu != null:
+		main_menu.close_menu()
+	if multiplayer_lobby != null:
+		multiplayer_lobby.visible = false
+	if customization_menu != null:
+		customization_menu.visible = false
+	if team_lobby_ui != null:
+		var nick: String = player_profile.nickname if player_profile != null else "Técnico"
+		team_lobby_ui.open_lobby(nick, _collect_saved_presets())
+		var det: Dictionary = local_host_manager.ensure_tunnel().detect_binary() if local_host_manager != null else {"found": false}
+		team_lobby_ui.set_cloudflared_status(bool(det.get("found", false)), str(det.get("source", "")))
+	_sync_overlay_visibility()
+
+
+func _on_team_lobby_create_requested(options: Dictionary) -> void:
+	_coop_pending_create_opts = options.duplicate(true)
+	_online_pending_create_rules.clear()
+	_online_pending_join_code = ""
+	_coop_pending_join_code = ""
+	_online_pending_reconnect.clear()
+	if net_client != null:
+		net_client.disconnect_from_server(true)
+	var mode_id: int = int(options.get("mode", 0))
+	if team_lobby_ui != null:
+		team_lobby_ui.set_busy(true)
+	if mode_id == 2:
+		var ext_url: String = str(options.get("external_url", "")).strip_edges()
+		if ext_url.is_empty():
+			if team_lobby_ui != null:
+				team_lobby_ui.set_busy(false)
+				team_lobby_ui.set_status("Informe a URL do servidor dedicado.", true)
+			return
+		_online_public_ws_url = ext_url
+		if team_lobby_ui != null:
+			team_lobby_ui.set_status("Conectando ao servidor dedicado...", false)
+		net_client.connect_to_server(ext_url)
+		return
+	var use_tunnel: bool = (mode_id == 0)
+	var prefer_vpn: bool = (mode_id == 3)
+	var bind_lan: bool = (mode_id == 1 or prefer_vpn)
+	if team_lobby_ui != null:
+		var t_status: String = "Iniciando servidor local LAN..."
+		if use_tunnel:
+			t_status = "Iniciando servidor local e túnel WSS..."
+		elif prefer_vpn:
+			t_status = "Iniciando servidor local via VPN (Radmin/Tailscale)..."
+		team_lobby_ui.set_status(t_status, false)
+	if is_inside_tree():
+		call_deferred("_start_local_host_deferred", use_tunnel, bind_lan, prefer_vpn, true)
+	else:
+		_start_local_host_deferred(use_tunnel, bind_lan, prefer_vpn, true)
+
+
+func _start_local_host_deferred(use_tunnel: bool, bind_lan: bool, prefer_vpn: bool, is_coop: bool) -> void:
+	if local_host_manager == null:
+		return
+	var res: Dictionary = local_host_manager.start_host(use_tunnel, bind_lan, LocalHostManagerScript.DEFAULT_PORT, prefer_vpn)
+	if not bool(res.get("ok", false)):
+		var err_txt: String = str(res.get("error", "Falha ao iniciar servidor."))
+		if is_coop and team_lobby_ui != null:
+			team_lobby_ui.set_busy(false)
+			team_lobby_ui.set_status(err_txt, true)
+		elif not is_coop and multiplayer_lobby != null:
+			multiplayer_lobby.set_busy(false)
+			multiplayer_lobby.set_status(err_txt, true)
+
+
+func _on_team_lobby_join_requested(ws_url: String, room_code: String) -> void:
+	_coop_pending_join_code = room_code.strip_edges().to_upper()
+	_coop_pending_create_opts.clear()
+	_online_pending_create_rules.clear()
+	_online_pending_join_code = ""
+	_online_public_ws_url = ws_url.strip_edges()
+	team_lobby_ui.set_busy(true)
+	net_client.connect_to_server(ws_url)
+
+
+func _apply_coop_metadata_from_payload(payload: Dictionary) -> void:
+	if payload.has("self_peer_id"):
+		_coop_self_peer_id = int(payload["self_peer_id"])
+	if payload.has("shared_gk_on_five"):
+		_coop_shared_gk_on_five = bool(payload["shared_gk_on_five"])
+	if payload.has("shared_gk_active"):
+		_coop_shared_gk_active = bool(payload["shared_gk_active"])
+	if payload.has("pid_to_owner"):
+		_coop_pid_to_owner = (payload["pid_to_owner"] as Dictionary).duplicate(true)
+	if payload.has("peer_meta"):
+		_coop_peer_meta = (payload["peer_meta"] as Dictionary).duplicate(true)
+
+	var owned_pids: Array[int] = []
+	var shared_gk_pid: int = -1
+	if _online_state != null:
+		var gk_p: PlayerStateScript = _online_state.get_goalkeeper(_online_team_id)
+		if _coop_shared_gk_active and gk_p != null:
+			shared_gk_pid = gk_p.player_id
+			owned_pids.append(shared_gk_pid)
+		for k_var: Variant in _coop_pid_to_owner.keys():
+			var pid: int = int(k_var)
+			var ow_pid: int = int(_coop_pid_to_owner[k_var])
+			if ow_pid == _coop_self_peer_id and not owned_pids.has(pid):
+				owned_pids.append(pid)
+
+	if input_controller != null:
+		input_controller.set_coop_ownership(true, owned_pids)
+		if not owned_pids.is_empty() and not owned_pids.has(input_controller.selected_player_id):
+			input_controller.select_player(owned_pids[0])
+	if pitch_view != null and _online_state != null:
+		pitch_view.apply_coop_ownership_visuals(_online_state, _online_team_id, _coop_self_peer_id, _coop_pid_to_owner, _coop_peer_meta, shared_gk_pid)
+
+
+func _on_local_coop_draft_changed(player_id: int, p1: RefCounted, p2: RefCounted) -> void:
+	if not _coop_active or match_mode != MatchMode.ONLINE_TEAM_COOP:
+		return
+	_coop_dirty_drafts[player_id] = {"p1": p1, "p2": p2}
+
+
+func _flush_coop_draft_updates() -> void:
+	if net_client == null or not _coop_active:
+		_coop_dirty_drafts.clear()
+		return
+	for pid_var: Variant in _coop_dirty_drafts.keys():
+		var pid: int = int(pid_var)
+		var entry: Dictionary = _coop_dirty_drafts[pid_var] as Dictionary
+		var po1: PhaseOrderScript = entry.get("p1", null) as PhaseOrderScript
+		var po2: PhaseOrderScript = entry.get("p2", null) as PhaseOrderScript
+		net_client.send_message(ServerProtocolScript.MSG_TEAM_DRAFT_UPDATE, {
+			"player_id": pid,
+			"phase1": ServerProtocolScript.phase_order_to_dict(po1) if po1 != null else {},
+			"phase2": ServerProtocolScript.phase_order_to_dict(po2) if po2 != null else {},
+		}, _online_room_id)
+	_coop_dirty_drafts.clear()
+
+
 func open_multiplayer_lobby() -> void:
 	if main_menu != null:
 		main_menu.close_menu()
@@ -1692,7 +2076,7 @@ func open_multiplayer_lobby() -> void:
 		if not _online_room_id.is_empty():
 			multiplayer_lobby.show_waiting_room(_online_is_host, _online_room_code, _current_invite_string())
 		else:
-			multiplayer_lobby.show_entry_view()
+			multiplayer_lobby.show_mode_hub()
 		_refresh_cloudflared_lobby_status()
 	_sync_overlay_visibility()
 
@@ -1708,6 +2092,21 @@ func _current_invite_string() -> String:
 	if _online_public_ws_url.is_empty() or _online_room_code.is_empty():
 		return _online_room_code
 	return PlayerProfileLocalScript.encode_invite(_online_public_ws_url, _online_room_code)
+
+
+func _format_alt_lan_vpn_hint() -> String:
+	if _online_public_ws_url.to_lower().begins_with("wss://"):
+		return ""
+	if local_host_manager == null or local_host_manager.active_port <= 0:
+		return ""
+	var all_urls: Array[String] = LocalHostManagerScript.detect_all_lan_ws_urls(local_host_manager.active_port)
+	var alts: Array[String] = []
+	for u: String in all_urls:
+		if u != _online_public_ws_url:
+			alts.append(u)
+	if alts.is_empty():
+		return ""
+	return "(VPN/Alt: %s#%s)" % [alts[0], _online_room_code]
 
 
 func _on_lobby_close_requested() -> void:
@@ -1730,8 +2129,10 @@ func _on_lobby_open_customizer_requested() -> void:
 func _on_lobby_download_cloudflared_requested() -> void:
 	if local_host_manager == null:
 		return
-	if multiplayer_lobby != null:
+	if multiplayer_lobby != null and multiplayer_lobby.visible:
 		multiplayer_lobby.set_status("Baixando cloudflared oficial da Cloudflare...", false)
+	if team_lobby_ui != null and team_lobby_ui.visible:
+		team_lobby_ui.set_status("Baixando cloudflared oficial da Cloudflare...", false)
 	local_host_manager.ensure_tunnel().download_binary()
 
 
@@ -1739,6 +2140,11 @@ func _on_cloudflared_download_finished(ok: bool, message: String) -> void:
 	if multiplayer_lobby != null:
 		multiplayer_lobby.set_cloudflared_download_progress(0, 100, false)
 		multiplayer_lobby.set_status(message, not ok)
+	if team_lobby_ui != null:
+		team_lobby_ui.set_status(message, not ok)
+		if local_host_manager != null:
+			var det: Dictionary = local_host_manager.ensure_tunnel().detect_binary()
+			team_lobby_ui.set_cloudflared_status(bool(det.get("found", false)), str(det.get("source", "")))
 	_refresh_cloudflared_lobby_status()
 
 
@@ -1748,8 +2154,12 @@ func _on_lobby_host_room_requested(options: Dictionary) -> void:
 	_online_pending_create_rules = rules.duplicate(true)
 	_online_pending_join_code = ""
 	_online_pending_reconnect.clear()
+	_coop_pending_create_opts.clear()
+	_coop_pending_join_code = ""
 	_online_is_host = true
 	_online_self_preset_locked = false
+	if net_client != null:
+		net_client.disconnect_from_server(true)
 
 	if multiplayer_lobby != null:
 		multiplayer_lobby.set_busy(true)
@@ -1768,33 +2178,44 @@ func _on_lobby_host_room_requested(options: Dictionary) -> void:
 		return
 
 	var use_tunnel: bool = (mode_id == 0)
-	var bind_lan: bool = (mode_id == 1)
+	var prefer_vpn: bool = (mode_id == 3)
+	var bind_lan: bool = (mode_id == 1 or prefer_vpn)
 	if multiplayer_lobby != null:
-		multiplayer_lobby.set_status(
-			"Iniciando servidor local e túnel WSS (cloudflared)..." if use_tunnel else "Iniciando servidor local LAN...",
-			false
-		)
-	var res: Dictionary = local_host_manager.start_host(use_tunnel, bind_lan)
-	if not bool(res.get("ok", false)):
-		if multiplayer_lobby != null:
-			multiplayer_lobby.set_busy(false)
-			multiplayer_lobby.set_status(str(res.get("error", "Falha ao iniciar host local.")), true)
+		var m_status: String = "Iniciando servidor local LAN..."
+		if use_tunnel:
+			m_status = "Iniciando servidor local e túnel WSS..."
+		elif prefer_vpn:
+			m_status = "Iniciando servidor local via VPN (Radmin/Tailscale)..."
+		multiplayer_lobby.set_status(m_status, false)
+	if is_inside_tree():
+		call_deferred("_start_local_host_deferred", use_tunnel, bind_lan, prefer_vpn, false)
+	else:
+		_start_local_host_deferred(use_tunnel, bind_lan, prefer_vpn, false)
 
 
 func _on_local_host_ready(local_url: String, pub_url: String) -> void:
 	_online_public_ws_url = pub_url
-	if multiplayer_lobby != null:
+	if multiplayer_lobby != null and multiplayer_lobby.visible:
 		multiplayer_lobby.set_status("Servidor pronto! Criando sala privada...", false)
-	var conn_res: Dictionary = net_client.connect_to_server(local_url)
-	if not bool(conn_res.get("ok", false)) and multiplayer_lobby != null:
-		multiplayer_lobby.set_busy(false)
-		multiplayer_lobby.set_status("Falha ao conectar ao servidor local.", true)
+	if team_lobby_ui != null and team_lobby_ui.visible:
+		team_lobby_ui.set_status("Servidor pronto! Criando sala de equipes...", false)
+	var conn_res: Dictionary = net_client.connect_to_server(local_url, false, local_host_manager.ws_server)
+	if not bool(conn_res.get("ok", false)):
+		if multiplayer_lobby != null and multiplayer_lobby.visible:
+			multiplayer_lobby.set_busy(false)
+			multiplayer_lobby.set_status("Falha ao conectar ao servidor local.", true)
+		if team_lobby_ui != null and team_lobby_ui.visible:
+			team_lobby_ui.set_busy(false)
+			team_lobby_ui.set_status("Falha ao conectar ao servidor local.", true)
 
 
 func _on_local_host_failed(reason: String) -> void:
-	if multiplayer_lobby != null:
+	if multiplayer_lobby != null and multiplayer_lobby.visible:
 		multiplayer_lobby.set_busy(false)
 		multiplayer_lobby.set_status(reason, true)
+	if team_lobby_ui != null and team_lobby_ui.visible:
+		team_lobby_ui.set_busy(false)
+		team_lobby_ui.set_status(reason, true)
 	show_toast(reason, true)
 
 
@@ -1825,8 +2246,12 @@ func _on_lobby_lock_preset_requested(preset: TeamPresetScript) -> void:
 
 
 func _on_lobby_leave_room_requested() -> void:
+	var was_coop: bool = _coop_active or (team_lobby_ui != null and team_lobby_ui.visible)
 	_leave_online_room_and_cleanup(true)
-	if multiplayer_lobby != null:
+	if was_coop and team_lobby_ui != null:
+		team_lobby_ui.show_entry_view()
+		team_lobby_ui.set_status("Você saiu da sala de equipes.", false)
+	elif multiplayer_lobby != null:
 		multiplayer_lobby.show_entry_view()
 		multiplayer_lobby.set_status("Você saiu da sala.", false)
 
@@ -1873,6 +2298,23 @@ func _on_net_connected() -> void:
 			"player_uid": uid,
 			"display_name": nick,
 		})
+	elif not _coop_pending_create_opts.is_empty():
+		var co: Dictionary = _coop_pending_create_opts.duplicate(true)
+		_coop_pending_create_opts.clear()
+		net_client.send_message(ServerProtocolScript.MSG_CREATE_TEAM_ROOM, {
+			"player_uid": uid,
+			"display_name": nick,
+			"rules": co.get("rules", {}),
+			"shared_gk_on_five": bool(co.get("shared_gk_on_five", false)),
+		})
+	elif not _coop_pending_join_code.is_empty():
+		var j_code: String = _coop_pending_join_code
+		_coop_pending_join_code = ""
+		net_client.send_message(ServerProtocolScript.MSG_JOIN_TEAM_ROOM, {
+			"code": j_code,
+			"player_uid": uid,
+			"display_name": nick,
+		})
 
 
 func _on_net_disconnected(reason: String, will_retry: bool) -> void:
@@ -1880,15 +2322,22 @@ func _on_net_disconnected(reason: String, will_retry: bool) -> void:
 		show_toast("Conexão perdida (%s). Reconectando automaticamente..." % reason, true)
 		if input_controller != null:
 			input_controller.input_enabled = false
-	elif multiplayer_lobby != null and multiplayer_lobby.visible:
-		multiplayer_lobby.set_busy(false)
-		multiplayer_lobby.set_status("Desconectado: %s" % reason, true)
+	else:
+		if multiplayer_lobby != null and multiplayer_lobby.visible:
+			multiplayer_lobby.set_busy(false)
+			multiplayer_lobby.set_status("Desconectado: %s" % reason, true)
+		if team_lobby_ui != null and team_lobby_ui.visible:
+			team_lobby_ui.set_busy(false)
+			team_lobby_ui.set_status("Desconectado: %s" % reason, true)
 
 
 func _on_net_connection_error(message: String) -> void:
 	if multiplayer_lobby != null and multiplayer_lobby.visible:
 		multiplayer_lobby.set_busy(false)
 		multiplayer_lobby.set_status(message, true)
+	if team_lobby_ui != null and team_lobby_ui.visible:
+		team_lobby_ui.set_busy(false)
+		team_lobby_ui.set_status(message, true)
 	show_toast(message, true)
 
 
@@ -1913,7 +2362,11 @@ func handle_online_message(msg: Dictionary) -> void:
 			if multiplayer_lobby != null:
 				multiplayer_lobby.set_busy(false)
 				multiplayer_lobby.show_waiting_room(true, _online_room_code, _current_invite_string())
-				multiplayer_lobby.set_status("Sala criada! Copie o convite e envie para o seu amigo.", false)
+				var created_status_1v1: String = "Sala criada! Copie o convite e envie para o seu amigo."
+				var alt_hint_1v1: String = _format_alt_lan_vpn_hint()
+				if not alt_hint_1v1.is_empty():
+					created_status_1v1 += " " + alt_hint_1v1
+				multiplayer_lobby.set_status(created_status_1v1, false)
 
 		ServerProtocolScript.MSG_PRIVATE_ROOM_JOINED:
 			_online_is_host = false
@@ -1932,7 +2385,8 @@ func handle_online_message(msg: Dictionary) -> void:
 		ServerProtocolScript.MSG_PRIVATE_ROOM_STATE:
 			var cfg: Dictionary = payload.get("config", {}) as Dictionary
 			_online_clocks_enabled = bool(cfg.get("clocks_enabled", true))
-			_online_turn_max_sec = float(cfg.get("turn_time_seconds", 25.0))
+			_online_turn_max_sec = float(cfg.get("turn_time_seconds", 50.0))
+			_online_bank_max_sec = float(cfg.get("bank_time_seconds", 120.0))
 			if multiplayer_lobby != null:
 				multiplayer_lobby.update_waiting_room_state(payload, _online_self_preset_locked)
 
@@ -1990,6 +2444,8 @@ func handle_online_message(msg: Dictionary) -> void:
 			var b64: String = str(payload.get("packet_b64", ""))
 			if not b64.is_empty():
 				_on_sandbox_turn_packet_ready(b64, _online_last_resolved_turn)
+			else:
+				_on_playback_finished(_online_last_resolved_turn)
 			_apply_online_clocks(payload.get("clocks", {}) as Dictionary, false)
 			_refresh_online_side_label()
 
@@ -2091,7 +2547,11 @@ func handle_online_message(msg: Dictionary) -> void:
 			_online_in_tech_pause = false
 			if match_hud != null:
 				match_hud.hide_match_finished()
-			if multiplayer_lobby != null:
+			if _coop_active and team_lobby_ui != null:
+				team_lobby_ui.open_lobby(player_profile.nickname if player_profile != null else "Técnico", _collect_saved_presets())
+				team_lobby_ui.show_waiting_room(_coop_self_peer_id, _online_room_code, _current_invite_string())
+				team_lobby_ui.set_status("Revanche iniciada! Capitães escolhem os times novamente.", false)
+			elif multiplayer_lobby != null:
 				multiplayer_lobby.open_lobby(player_profile.nickname if player_profile != null else "Técnico", _collect_saved_presets())
 				multiplayer_lobby.show_waiting_room(_online_is_host, _online_room_code, _current_invite_string())
 				multiplayer_lobby.set_status("Revanche iniciada! Escolha seu time novamente.", false)
@@ -2102,10 +2562,90 @@ func handle_online_message(msg: Dictionary) -> void:
 			if multiplayer_lobby != null and multiplayer_lobby.visible:
 				multiplayer_lobby.set_busy(false)
 				multiplayer_lobby.set_status(err_txt, true)
+			if team_lobby_ui != null and team_lobby_ui.visible:
+				team_lobby_ui.set_busy(false)
+				team_lobby_ui.set_status(err_txt, true)
 			show_toast(err_txt, true)
+
+		ServerProtocolScript.MSG_TEAM_ROOM_CREATED:
+			_coop_active = true
+			_online_is_host = true
+			_online_room_id = str(payload.get("room_id", ""))
+			_online_room_code = str(payload.get("code", ""))
+			_online_team_id = int(payload.get("team_id", SimConstantsScript.TeamSide.LEFT))
+			_coop_self_peer_id = int(payload.get("peer_id", -1))
+			_online_session_token = str(payload.get("session_token", ""))
+			var tc_cfg: Dictionary = payload.get("config", {}) as Dictionary
+			if not tc_cfg.is_empty():
+				_online_clocks_enabled = bool(tc_cfg.get("clocks_enabled", _online_clocks_enabled))
+				_online_turn_max_sec = float(tc_cfg.get("turn_time_seconds", _online_turn_max_sec))
+				_online_bank_max_sec = float(tc_cfg.get("bank_time_seconds", _online_bank_max_sec))
+			if team_lobby_ui != null:
+				team_lobby_ui.set_busy(false)
+				team_lobby_ui.show_waiting_room(_coop_self_peer_id, _online_room_code, _current_invite_string())
+				var created_status_coop: String = "Sala de equipes criada! Copie o convite e envie para os jogadores."
+				var alt_hint_coop: String = _format_alt_lan_vpn_hint()
+				if not alt_hint_coop.is_empty():
+					created_status_coop += " " + alt_hint_coop
+				team_lobby_ui.set_status(created_status_coop, false)
+
+		ServerProtocolScript.MSG_TEAM_ROOM_JOINED:
+			_coop_active = true
+			_online_is_host = false
+			_online_room_id = str(payload.get("room_id", ""))
+			_online_room_code = str(payload.get("code", ""))
+			_online_team_id = int(payload.get("team_id", SimConstantsScript.TeamSide.RIGHT))
+			_coop_self_peer_id = int(payload.get("peer_id", -1))
+			_online_session_token = str(payload.get("session_token", ""))
+			var tj_cfg: Dictionary = payload.get("config", {}) as Dictionary
+			if not tj_cfg.is_empty():
+				_online_clocks_enabled = bool(tj_cfg.get("clocks_enabled", _online_clocks_enabled))
+				_online_turn_max_sec = float(tj_cfg.get("turn_time_seconds", _online_turn_max_sec))
+				_online_bank_max_sec = float(tj_cfg.get("bank_time_seconds", _online_bank_max_sec))
+			if team_lobby_ui != null:
+				team_lobby_ui.set_busy(false)
+				team_lobby_ui.show_waiting_room(_coop_self_peer_id, _online_room_code, _current_invite_string())
+				team_lobby_ui.set_status("Entrou na sala de equipes! Aguarde o capitão confirmar o time.", false)
+
+		ServerProtocolScript.MSG_TEAM_LOBBY_STATE:
+			var tl_cfg: Dictionary = payload.get("config", {}) as Dictionary
+			if not tl_cfg.is_empty():
+				_online_clocks_enabled = bool(tl_cfg.get("clocks_enabled", _online_clocks_enabled))
+				_online_turn_max_sec = float(tl_cfg.get("turn_time_seconds", _online_turn_max_sec))
+				_online_bank_max_sec = float(tl_cfg.get("bank_time_seconds", _online_bank_max_sec))
+			if team_lobby_ui != null:
+				team_lobby_ui.update_lobby_state(payload, _coop_self_peer_id)
+
+		ServerProtocolScript.MSG_OWNERSHIP_UPDATED:
+			_apply_coop_metadata_from_payload(payload)
+			show_toast("Posse dos atletas atualizada!", false)
+			_refresh_online_side_label()
+
+		ServerProtocolScript.MSG_TEAM_DRAFT_UPDATE:
+			if input_controller != null and _coop_active:
+				var d_pid: int = int(payload.get("player_id", -1))
+				if d_pid >= 0:
+					var has_p1: bool = payload.has("phase1")
+					var has_p2: bool = payload.has("phase2")
+					var po1: PhaseOrderScript = ServerProtocolScript.phase_order_from_dict(payload["phase1"] as Dictionary) if (has_p1 and payload["phase1"] is Dictionary) else null
+					var po2: PhaseOrderScript = ServerProtocolScript.phase_order_from_dict(payload["phase2"] as Dictionary) if (has_p2 and payload["phase2"] is Dictionary) else null
+					input_controller.set_teammate_draft(d_pid, po1, po2, has_p1, has_p2)
+					_refresh_views_and_labels()
+
+		ServerProtocolScript.MSG_TEAM_READY_STATE:
+			_coop_ready_count = int(payload.get("ready_count", 0))
+			_coop_online_count = int(payload.get("online_count", 1))
+			_coop_peer_meta = (payload.get("peer_meta", {}) as Dictionary).duplicate(true)
+			_refresh_online_side_label()
 
 
 func _enter_online_match_from_payload(payload: Dictionary) -> void:
+	if payload.has("clocks_enabled"):
+		_online_clocks_enabled = bool(payload["clocks_enabled"])
+	if payload.has("turn_time_seconds"):
+		_online_turn_max_sec = float(payload["turn_time_seconds"])
+	if payload.has("bank_time_seconds"):
+		_online_bank_max_sec = float(payload["bank_time_seconds"])
 	var presets_d: Dictionary = payload.get("presets", {}) as Dictionary
 	var l_preset: TeamPresetScript = ServerProtocolScript.team_preset_from_dict(presets_d.get("left", {}) as Dictionary)
 	var r_preset: TeamPresetScript = ServerProtocolScript.team_preset_from_dict(presets_d.get("right", {}) as Dictionary)
@@ -2125,11 +2665,15 @@ func _enter_online_match_from_payload(payload: Dictionary) -> void:
 	if _btn_forfeit != null:
 		_btn_forfeit.text = "Desistir"
 
-	match_mode = MatchMode.ONLINE_PVP
+	var is_coop_match: bool = (str(payload.get("mode", "")) == "TEAM_COOP")
+	_coop_active = is_coop_match
+	match_mode = MatchMode.ONLINE_TEAM_COOP if is_coop_match else MatchMode.ONLINE_PVP
 	if main_menu != null:
 		main_menu.close_menu()
 	if multiplayer_lobby != null:
 		multiplayer_lobby.visible = false
+	if team_lobby_ui != null:
+		team_lobby_ui.visible = false
 	if customization_menu != null:
 		customization_menu.visible = false
 	if _tutorial_panel != null:
@@ -2152,7 +2696,13 @@ func _enter_online_match_from_payload(payload: Dictionary) -> void:
 		pitch_view.sync_from_match_state(_online_state)
 	if input_controller != null:
 		input_controller.bind_match_state(_online_state, _online_team_id)
-		_auto_select_controlled_ball_carrier(_online_state, _online_team_id)
+		if _coop_active:
+			_apply_coop_metadata_from_payload(payload)
+		else:
+			input_controller.set_coop_ownership(false, [])
+			if pitch_view != null:
+				pitch_view.clear_coop_ownership_visuals()
+			_auto_select_controlled_ball_carrier(_online_state, _online_team_id)
 		input_controller.input_enabled = true
 	if match_hud != null:
 		match_hud.reset_stats()
@@ -2194,11 +2744,15 @@ func _restore_online_from_snapshot(payload: Dictionary) -> void:
 	_online_in_tech_pause = (rm_state == MatchRoomScript.RoomState.PAUSED_TECH)
 	_online_waiting_planning_ack = (rm_state == MatchRoomScript.RoomState.RESOLVING)
 
-	match_mode = MatchMode.ONLINE_PVP
+	var is_coop_match: bool = (str(payload.get("mode", "")) == "TEAM_COOP")
+	_coop_active = is_coop_match
+	match_mode = MatchMode.ONLINE_TEAM_COOP if is_coop_match else MatchMode.ONLINE_PVP
 	if main_menu != null:
 		main_menu.close_menu()
 	if multiplayer_lobby != null:
 		multiplayer_lobby.visible = false
+	if team_lobby_ui != null:
+		team_lobby_ui.visible = false
 	if _action_bar_panel != null:
 		_action_bar_panel.visible = true
 	if sandbox_mode != null:
@@ -2242,16 +2796,17 @@ func _apply_online_clocks(clocks: Dictionary, is_planning: bool) -> void:
 		return
 	match_hud.update_clocks(
 		float(my_clk.get("turn_remaining", _online_turn_max_sec)),
-		float(my_clk.get("bank_remaining", 60.0)),
+		float(my_clk.get("bank_remaining", _online_bank_max_sec)),
 		is_planning,
-		_online_turn_max_sec
+		_online_turn_max_sec,
+		_online_bank_max_sec
 	)
 
 
 func _refresh_online_side_label() -> void:
 	if _online_side_label == null:
 		return
-	if match_mode != MatchMode.ONLINE_PVP:
+	if match_mode != MatchMode.ONLINE_PVP and match_mode != MatchMode.ONLINE_TEAM_COOP:
 		_online_side_label.visible = false
 		return
 	var my_club: String = _online_club_left if _online_team_id == SimConstantsScript.TeamSide.LEFT else _online_club_right
@@ -2259,6 +2814,8 @@ func _refresh_online_side_label() -> void:
 	var state_txt: String = ""
 	if _online_in_tech_pause:
 		state_txt = " | PAUSA TÉCNICA"
+	elif match_mode == MatchMode.ONLINE_TEAM_COOP:
+		state_txt = " | CO-OP Prontos: %d/%d (Enter alterna Ready)" % [_coop_ready_count, maxi(1, _coop_online_count)]
 	elif _online_turn_submitted:
 		state_txt = " | Aguardando adversário..."
 	elif _online_opponent_ready:
@@ -2269,7 +2826,7 @@ func _refresh_online_side_label() -> void:
 
 
 func _on_forfeit_button_pressed() -> void:
-	if match_mode != MatchMode.ONLINE_PVP or net_client == null:
+	if (match_mode != MatchMode.ONLINE_PVP and match_mode != MatchMode.ONLINE_TEAM_COOP) or net_client == null:
 		return
 	if _forfeit_confirm_timer <= 0.0:
 		_forfeit_confirm_timer = 4.0
@@ -2301,6 +2858,17 @@ func _leave_online_room_and_cleanup(clear_saved_session: bool) -> void:
 	_online_opponent_ready = false
 	_online_in_tech_pause = false
 	_online_waiting_planning_ack = false
+	_coop_active = false
+	_coop_self_peer_id = -1
+	_coop_dirty_drafts.clear()
+	_coop_pid_to_owner.clear()
+	_coop_peer_meta.clear()
+	_coop_ready_count = 0
+	_coop_online_count = 0
+	if input_controller != null:
+		input_controller.set_coop_ownership(false, [])
+	if pitch_view != null:
+		pitch_view.clear_coop_ownership_visuals()
 	_online_state = null
 
 
@@ -2308,6 +2876,15 @@ func _leave_online_room_and_cleanup(clear_saved_session: bool) -> void:
 # Turn Submission & Playback
 # ------------------------------------------------------------------------------
 func _on_turn_confirmed(orders: TurnOrdersScript) -> void:
+	if match_mode == MatchMode.ONLINE_TEAM_COOP:
+		if net_client != null and _online_state != null:
+			_flush_coop_draft_updates()
+			net_client.send_message(
+				ServerProtocolScript.MSG_TEAM_TOGGLE_READY,
+				{"orders": ServerProtocolScript.turn_orders_to_dict(orders)},
+				_online_room_id
+			)
+		return
 	if match_mode == MatchMode.ONLINE_PVP:
 		_submit_online_turn(orders)
 		return
@@ -2487,10 +3064,20 @@ func _on_sandbox_turn_packet_ready(packet_b64: String, turn_num: int) -> void:
 			_pending_auto_replay_index = hist_idx
 
 	if playback_controller != null and playback_controller.load_packet_b64(packet_b64):
+		if tactical_overlays != null:
+			tactical_overlays.set_playback_visual_mode(true)
 		playback_controller.play()
 		_refresh_status_label()
 		return
 	_on_playback_finished(0)
+
+
+func _on_playback_frame_updated(frame_data: Dictionary) -> void:
+	if tactical_overlays == null:
+		return
+	var players_var: Variant = frame_data.get("players", null)
+	if players_var is Dictionary:
+		tactical_overlays.sync_live_positions(players_var as Dictionary)
 
 
 func _on_playback_finished(_turn_num: int) -> void:
@@ -2503,8 +3090,12 @@ func _on_playback_finished(_turn_num: int) -> void:
 			_refresh_status_label()
 			return
 
+	if tactical_overlays != null:
+		tactical_overlays.set_playback_visual_mode(false)
+
 	var st_after: MatchStateScript = get_active_match_state()
-	var active_team: int = _online_team_id if match_mode == MatchMode.ONLINE_PVP else (sandbox_mode.active_team_id if (match_mode == MatchMode.SANDBOX and sandbox_mode != null) else SimConstantsScript.TeamSide.LEFT)
+	var is_online: bool = (match_mode == MatchMode.ONLINE_PVP or match_mode == MatchMode.ONLINE_TEAM_COOP)
+	var active_team: int = _online_team_id if is_online else (sandbox_mode.active_team_id if (match_mode == MatchMode.SANDBOX and sandbox_mode != null) else SimConstantsScript.TeamSide.LEFT)
 	if st_after != null and pitch_view != null:
 		pitch_view.sync_from_match_state(st_after)
 	if input_controller != null:
@@ -2514,7 +3105,7 @@ func _on_playback_finished(_turn_num: int) -> void:
 	if match_hud != null and st_after != null:
 		match_hud.sync_match_state(st_after)
 
-	if match_mode == MatchMode.ONLINE_PVP:
+	if is_online:
 		if _online_waiting_planning_ack and net_client != null and _online_last_resolved_turn > 0:
 			net_client.send_message(
 				ServerProtocolScript.MSG_PLAYBACK_ACK,
@@ -2567,6 +3158,8 @@ func _on_playback_finished(_turn_num: int) -> void:
 func _on_cinematic_replay_started(highlight: Dictionary) -> void:
 	if input_controller != null:
 		input_controller.input_enabled = false
+	if tactical_overlays != null:
+		tactical_overlays.set_playback_visual_mode(true)
 	if replay_banner_label != null:
 		replay_banner_label.visible = true
 		replay_banner_label.text = "REPLAY CINEMATOGRÁFICO — %s (Espaço/Esc para pular)" % str(highlight.get("label", "LANCE"))
@@ -2830,18 +3423,22 @@ func _refresh_penalty_panel() -> void:
 
 func _refresh_views_and_labels() -> void:
 	var state: MatchStateScript = get_active_match_state()
+	var mate_orders: TurnOrdersScript = input_controller.teammate_orders if (input_controller != null and _coop_active) else null
 	if state != null and tactical_overlays != null and input_controller != null:
 		tactical_overlays.rebuild(
 			state,
 			input_controller.current_orders,
 			input_controller.selected_player_id,
-			input_controller.controlled_team_id
+			input_controller.controlled_team_id,
+			input_controller.slide_tackle_armed,
+			mate_orders
 		)
 	if state != null and ghost_preview != null and input_controller != null:
 		ghost_preview.compute_preview(
 			state,
 			input_controller.current_orders,
-			input_controller.controlled_team_id
+			input_controller.controlled_team_id,
+			mate_orders
 		)
 	_refresh_status_label()
 
@@ -2883,17 +3480,24 @@ func _refresh_status_label() -> void:
 		ghost_label.text = ghost_preview.get_label_text()
 
 	if cooldowns_label != null and tactical_overlays != null:
-		cooldowns_label.visible = tactical_overlays.is_space_peek_active()
-		if cooldowns_label.visible:
+		var show_cd_peek: bool = tactical_overlays.is_space_peek_active()
+		cooldowns_label.visible = false
+		if show_cd_peek:
 			var cd_list: Array = tactical_overlays.get_last_overlay_data().get("cooldown_details", []) as Array
 			var parts: Array[String] = []
 			for item: Variant in cd_list:
 				var d: Dictionary = item as Dictionary
 				parts.append("%s(C:%d)" % [str(d.get("player_name", "")), int(d.get("slide_tackle_remaining_turns", 0))])
 			cooldowns_label.text = "Cooldowns: " + ", ".join(parts)
+			_rebuild_cooldowns_peek_panel(cd_list)
+		if _cooldowns_peek_panel != null:
+			_cooldowns_peek_panel.visible = show_cd_peek
 
 	if skills_label != null:
-		skills_label.text = _format_selected_skills_hud()
+		var sk_hud_txt: String = _format_selected_skills_hud()
+		skills_label.text = sk_hud_txt
+		if _skills_hud_panel != null:
+			_skills_hud_panel.visible = (input_controller != null and input_controller.selected_player_id >= 0 and not sk_hud_txt.is_empty())
 
 	_refresh_action_bar_buttons(state)
 	_refresh_pass_config_panel()
@@ -2903,48 +3507,193 @@ func _refresh_status_label() -> void:
 		_btn_replay.disabled = (not cinematic_replay.is_replaying() and cinematic_replay.get_history_count() == 0)
 
 
-func _refresh_action_bar_buttons(state: MatchStateScript) -> void:
-	if _btn_pass_height != null and input_controller != null:
-		_btn_pass_height.text = "Passe: Alto (F)" if input_controller.high_pass_mode else "Passe: Rasteiro (F)"
-	if _btn_slide_tackle != null and input_controller != null:
-		_btn_slide_tackle.text = "Carrinho: ARMADO (R)" if input_controller.slide_tackle_armed else "Carrinho (R)"
-	if _btn_camera_toggle != null and camera_rig != null:
-		_btn_camera_toggle.text = "Câmera: Topo (V)" if camera_rig.get_mode() == CameraRigScript.CameraMode.TOP_DOWN else "Câmera: 3D (V)"
-	if _btn_ghost_toggle != null and ghost_preview != null:
-		_btn_ghost_toggle.text = "Ghost: ON (G)" if ghost_preview.is_enabled() else "Ghost (G)"
+func _make_cooldown_pill(text_val: String, bg: Color, border: Color, text_col: Color) -> PanelContainer:
+	var pill: PanelContainer = PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_theme_stylebox_override("panel", _make_hud_btn_style(bg, border, 6, 7, 2, 1))
+	var lbl: Label = Label.new()
+	lbl.text = text_val
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.modulate = text_col
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(lbl)
+	return pill
 
+
+func _rebuild_cooldowns_peek_panel(cd_list: Array) -> void:
+	if _cooldowns_peek_content == null:
+		return
+	for child: Node in _cooldowns_peek_content.get_children():
+		_cooldowns_peek_content.remove_child(child)
+		child.free()
+
+	var left_items: Array[Dictionary] = []
+	var right_items: Array[Dictionary] = []
+	for item: Variant in cd_list:
+		var d: Dictionary = item as Dictionary
+		if int(d.get("team_id", 0)) == SimConstantsScript.TeamSide.LEFT:
+			left_items.append(d)
+		else:
+			right_items.append(d)
+
+	var team_defs: Array[Array] = [
+		["TIME ESQUERDA", Color(0.24, 0.56, 0.98, 1.0), left_items],
+		["TIME DIREITA", Color(0.94, 0.32, 0.28, 1.0), right_items],
+	]
+
+	for td: Array in team_defs:
+		var col_title: String = str(td[0])
+		var team_col: Color = td[1] as Color
+		var items: Array[Dictionary] = td[2] as Array[Dictionary]
+
+		var team_card: PanelContainer = PanelContainer.new()
+		team_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		team_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		team_card.add_theme_stylebox_override(
+			"panel",
+			_make_hud_btn_style(Color(0.08, 0.12, 0.18, 0.94), Color(team_col.r, team_col.g, team_col.b, 0.65), 8, 8, 6, 1)
+		)
+		_cooldowns_peek_content.add_child(team_card)
+
+		var t_vbox: VBoxContainer = VBoxContainer.new()
+		t_vbox.add_theme_constant_override("separation", 4)
+		team_card.add_child(t_vbox)
+
+		var hdr_row: HBoxContainer = HBoxContainer.new()
+		hdr_row.add_theme_constant_override("separation", 6)
+		t_vbox.add_child(hdr_row)
+
+		var swatch: ColorRect = ColorRect.new()
+		swatch.custom_minimum_size = Vector2(8.0, 14.0)
+		swatch.color = team_col
+		hdr_row.add_child(swatch)
+
+		var hdr_lbl: Label = Label.new()
+		hdr_lbl.text = col_title
+		hdr_lbl.add_theme_font_size_override("font_size", 11)
+		hdr_lbl.modulate = team_col.lightened(0.35)
+		hdr_row.add_child(hdr_lbl)
+
+		for d: Dictionary in items:
+			var row_card: PanelContainer = PanelContainer.new()
+			row_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row_card.add_theme_stylebox_override(
+				"panel",
+				_make_hud_btn_style(Color(0.09, 0.13, 0.20, 0.92), Color(0.22, 0.34, 0.48, 0.72), 6, 6, 3, 1)
+			)
+			t_vbox.add_child(row_card)
+
+			var r_hbox: HBoxContainer = HBoxContainer.new()
+			r_hbox.add_theme_constant_override("separation", 4)
+			row_card.add_child(r_hbox)
+
+			var p_lbl: Label = Label.new()
+			p_lbl.text = str(d.get("player_name", "?"))
+			p_lbl.custom_minimum_size = Vector2(68.0, 0.0)
+			p_lbl.clip_text = true
+			p_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			p_lbl.add_theme_font_size_override("font_size", 11)
+			p_lbl.modulate = Color(0.92, 0.96, 1.0, 1.0)
+			r_hbox.add_child(p_lbl)
+
+			var slide_cd: int = int(d.get("slide_tackle_remaining_turns", 0))
+			if slide_cd <= 0:
+				r_hbox.add_child(_make_cooldown_pill("Carrinho ✓", Color(0.10, 0.26, 0.18, 0.96), Color(0.30, 0.80, 0.50, 0.90), Color(0.76, 1.0, 0.84, 1.0)))
+			else:
+				r_hbox.add_child(_make_cooldown_pill("Carrinho %dt" % slide_cd, Color(0.28, 0.12, 0.14, 0.96), Color(0.84, 0.36, 0.36, 0.92), Color(1.0, 0.76, 0.74, 1.0)))
+
+			var sk_cds: Dictionary = d.get("skill_remaining_turns", {}) as Dictionary
+			for sk_var: Variant in sk_cds.keys():
+				var sk_id: String = str(sk_var)
+				var rem: int = int(sk_cds[sk_var])
+				var s_info: Dictionary = SimConstantsScript.get_skill_info(sk_id)
+				var short_name: String = str(s_info.get("name", sk_id))
+				if short_name.length() > 11:
+					short_name = short_name.substr(0, 10) + "…"
+				if rem <= 0:
+					r_hbox.add_child(_make_cooldown_pill("%s ✓" % short_name, Color(0.10, 0.22, 0.32, 0.96), Color(0.32, 0.72, 0.94, 0.88), Color(0.82, 0.96, 1.0, 1.0)))
+				else:
+					r_hbox.add_child(_make_cooldown_pill("%s %dt" % [short_name, rem], Color(0.26, 0.12, 0.16, 0.96), Color(0.78, 0.34, 0.42, 0.90), Color(1.0, 0.76, 0.78, 1.0)))
+
+
+func _refresh_action_bar_buttons(state: MatchStateScript) -> void:
 	var sel_p: PlayerStateScript = null
 	if state != null and input_controller != null and input_controller.selected_player_id >= 0:
 		sel_p = state.get_player(input_controller.selected_player_id)
 		if sel_p != null and sel_p.team_id != input_controller.controlled_team_id:
 			sel_p = null
 
+	if _btn_pass_height != null and input_controller != null:
+		var is_high: bool = input_controller.high_pass_mode
+		_btn_pass_height.text = "Passe: Alto (F)" if is_high else "Passe: Rasteiro (F)"
+		if is_high:
+			_apply_hud_btn_state_style(_btn_pass_height, Color(0.14, 0.32, 0.42, 0.96), Color(0.38, 0.84, 1.0, 0.95), Color(0.18, 0.40, 0.52, 1.0), 8, 8, 5, 1)
+		else:
+			_apply_hud_btn_state_style(_btn_pass_height, Color(0.11, 0.16, 0.24, 0.94), Color(0.28, 0.46, 0.68, 0.88), Color(0.16, 0.23, 0.34, 0.98), 8, 8, 5, 1)
+
+	if _btn_slide_tackle != null and input_controller != null:
+		var slide_cd: int = maxi(0, sel_p.slide_tackle_available_turn - state.turn_number) if (sel_p != null and state != null) else 0
+		if input_controller.slide_tackle_armed:
+			_btn_slide_tackle.text = "Carrinho: ARMADO (R)"
+			_btn_slide_tackle.disabled = false
+			_apply_hud_btn_state_style(_btn_slide_tackle, Color(0.42, 0.22, 0.08, 0.98), Color(1.0, 0.66, 0.22, 1.0), Color(0.52, 0.28, 0.10, 1.0), 8, 8, 5, 2)
+			_btn_slide_tackle.modulate = Color(1.0, 0.96, 0.86, 1.0)
+		elif sel_p != null and slide_cd > 0:
+			_btn_slide_tackle.text = "Carrinho • CD %dt (R)" % slide_cd
+			_btn_slide_tackle.disabled = true
+			_apply_hud_btn_state_style(_btn_slide_tackle, Color(0.24, 0.11, 0.13, 0.90), Color(0.72, 0.32, 0.34, 0.88), Color(0.24, 0.11, 0.13, 0.90), 8, 8, 5, 1)
+			_btn_slide_tackle.modulate = Color(1.0, 0.76, 0.74, 1.0)
+		else:
+			_btn_slide_tackle.text = "Carrinho (R)"
+			_btn_slide_tackle.disabled = false
+			_apply_hud_btn_state_style(_btn_slide_tackle, Color(0.11, 0.16, 0.24, 0.94), Color(0.28, 0.46, 0.68, 0.88), Color(0.16, 0.23, 0.34, 0.98), 8, 8, 5, 1)
+			_btn_slide_tackle.modulate = Color(0.92, 0.96, 1.0, 1.0)
+
+	if _btn_camera_toggle != null and camera_rig != null:
+		_btn_camera_toggle.text = "Câmera: Topo (V)" if camera_rig.get_mode() == CameraRigScript.CameraMode.TOP_DOWN else "Câmera: 3D (V)"
+
+	if _btn_ghost_toggle != null and ghost_preview != null:
+		var g_on: bool = ghost_preview.is_enabled()
+		_btn_ghost_toggle.text = "Ghost: ON (G)" if g_on else "Ghost (G)"
+		if g_on:
+			_apply_hud_btn_state_style(_btn_ghost_toggle, Color(0.12, 0.32, 0.40, 0.96), Color(0.42, 0.88, 1.0, 0.95), Color(0.16, 0.40, 0.50, 1.0), 8, 8, 5, 2)
+		else:
+			_apply_hud_btn_state_style(_btn_ghost_toggle, Color(0.11, 0.16, 0.24, 0.94), Color(0.28, 0.46, 0.68, 0.88), Color(0.16, 0.23, 0.34, 0.98), 8, 8, 5, 1)
+
 	var key_names: Array[String] = ["Q", "W", "E"]
 	for i: int in range(_skill_action_buttons.size()):
 		var sb: Button = _skill_action_buttons[i]
 		if sel_p == null or i >= sel_p.equipped_skills.size():
 			sb.text = "[%s] —" % key_names[i]
+			sb.tooltip_text = ""
 			sb.disabled = true
-			sb.modulate = Color(0.65, 0.65, 0.65, 1.0)
+			_apply_hud_btn_state_style(sb, Color(0.09, 0.12, 0.16, 0.72), Color(0.20, 0.26, 0.34, 0.65), Color(0.09, 0.12, 0.16, 0.72), 7, 8, 3, 1)
+			sb.modulate = Color(0.62, 0.66, 0.72, 1.0)
 			continue
 		var sid: String = sel_p.equipped_skills[i]
 		var info: Dictionary = SimConstantsScript.get_skill_info(sid)
 		var s_name: String = str(info.get("name", sid))
+		var s_desc: String = str(info.get("description", ""))
+		var s_cd_total: int = int(info.get("cooldown", 0))
+		sb.tooltip_text = "%s (CD %dt)\n%s" % [s_name, s_cd_total, s_desc]
 		var ready: bool = sel_p.is_skill_available(sid, state.turn_number)
 		var is_armed: bool = (input_controller != null and input_controller.armed_skill_id == sid)
 		if is_armed:
-			sb.text = "[%s] %s [ARMADA]" % [key_names[i], s_name]
+			sb.text = "[%s] %s • ARMADA" % [key_names[i], s_name]
 			sb.disabled = false
-			sb.modulate = Color(1.0, 0.90, 0.35, 1.0)
+			_apply_hud_btn_state_style(sb, Color(0.28, 0.24, 0.08, 0.98), Color(1.0, 0.84, 0.30, 1.0), Color(0.36, 0.30, 0.10, 1.0), 7, 8, 3, 2)
+			sb.modulate = Color(1.0, 0.96, 0.80, 1.0)
 		elif ready:
 			sb.text = "[%s] %s" % [key_names[i], s_name]
 			sb.disabled = false
-			sb.modulate = Color(0.82, 0.96, 1.0, 1.0)
+			_apply_hud_btn_state_style(sb, Color(0.10, 0.26, 0.34, 0.96), Color(0.32, 0.78, 0.96, 0.92), Color(0.14, 0.34, 0.44, 1.0), 7, 8, 3, 1)
+			sb.modulate = Color(0.90, 0.98, 1.0, 1.0)
 		else:
 			var rem_cd: int = maxi(0, int(sel_p.skill_available_turn.get(sid, 0)) - state.turn_number)
-			sb.text = "[%s] %s (CD:%d)" % [key_names[i], s_name, rem_cd]
+			sb.text = "[%s] %s • CD %dt" % [key_names[i], s_name, rem_cd]
 			sb.disabled = true
-			sb.modulate = Color(0.75, 0.70, 0.70, 1.0)
+			_apply_hud_btn_state_style(sb, Color(0.24, 0.11, 0.14, 0.90), Color(0.76, 0.32, 0.38, 0.90), Color(0.24, 0.11, 0.14, 0.90), 7, 8, 3, 1)
+			sb.modulate = Color(1.0, 0.76, 0.78, 1.0)
 
 
 func _format_selected_skills_hud() -> String:

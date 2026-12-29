@@ -445,3 +445,66 @@ func test_customization_menu_scene_loads_headless_and_locks_editing_in_queue() -
 	assert_true(menu.set_player_name(5, "Camisa 9"), "Player rename re-enabled after leaving queue")
 
 	menu.free()
+
+
+# ------------------------------------------------------------------------------
+# 7. Dual Kickoff Formations: Com Bola (11,6 taker) & Sem Bola (circle >= 2.0)
+# ------------------------------------------------------------------------------
+func test_dual_kickoff_formations_validation_board_match_and_migration() -> void:
+	var left: TeamPresetScript = PresetSerializerScript.create_default_preset("DualL", SimConstantsScript.TeamSide.LEFT)
+	var right: TeamPresetScript = PresetSerializerScript.create_default_preset("DualR", SimConstantsScript.TeamSide.RIGHT)
+
+	# 1. Defaults are valid and properly configured
+	assert_eq(left.players[5].kickoff_attack_position, Vector2i(11, 6), "Left striker starts on (11,6) for kickoff with ball")
+	assert_eq(right.players[5].kickoff_attack_position, Vector2i(11, 6), "Right striker mirrored stays on (11,6)")
+	for p: PlayerPresetScript in left.players:
+		assert_true(not PresetValidatorScript.is_in_kickoff_exclusion_zone(Vector2(p.kickoff_defense_position)), "Default kickoff_defense clears central circle (<2.0)")
+	assert_true(PresetValidatorScript.validate_preset(left).is_valid, "Default left preset passes dual kickoff validation")
+	assert_true(PresetValidatorScript.validate_preset(right).is_valid, "Default right preset passes dual kickoff validation")
+
+	# 2. FormationBoard2D: KICKOFF_ATTACK swaps taker & blocks GK; KICKOFF_DEFENSE blocks < 2.0
+	var board: FormationBoard2DScript = FormationBoard2DScript.new()
+	board.bind_preset(left)
+	board.set_edit_mode(FormationBoard2DScript.EditMode.KICKOFF_ATTACK)
+	var gk_center: Dictionary = board.try_place_player(0, Vector2i(11, 6))
+	assert_true(not bool(gk_center["ok"]), "GK blocked on (11,6) in KICKOFF_ATTACK")
+	assert_eq(str(gk_center["error_code"]), PresetValidatorScript.ERR_GK_AT_KICKOFF_SPOT, "ERR_GK_AT_KICKOFF_SPOT returned")
+
+	var swap_res: Dictionary = board.try_place_player(4, Vector2i(11, 6))
+	assert_true(bool(swap_res["ok"]), "Outfield player 4 swaps into (11,6)")
+	assert_eq(left.players[4].kickoff_attack_position, Vector2i(11, 6), "Player 4 now kickoff taker")
+	assert_eq(left.players[5].kickoff_attack_position, Vector2i(9, 4), "Player 5 moved to player 4's old cell")
+
+	board.set_edit_mode(FormationBoard2DScript.EditMode.KICKOFF_DEFENSE)
+	var forb: Array[Vector2i] = board.get_forbidden_cells()
+	assert_true(forb.has(Vector2i(10, 6)), "(10,6) dist=1.0 inside central exclusion")
+	assert_true(forb.has(Vector2i(10, 5)), "(10,5) dist=1.414 inside central exclusion")
+	assert_true(not forb.has(Vector2i(9, 6)), "(9,6) dist=2.0 allowed outside central exclusion")
+	var bad_def: Dictionary = board.try_place_player(4, Vector2i(10, 6))
+	assert_true(not bool(bad_def["ok"]), "Placement inside central circle blocked")
+	assert_eq(str(bad_def["error_code"]), PresetValidatorScript.ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE, "ERR_KICKOFF_DEFENSE_EXCLUSION_ZONE returned")
+	board.free()
+
+	# 3. MatchState.create_from_presets applies kickoff_attack for kicking team & kickoff_defense for defending team
+	var match_state_script: GDScript = load("res://core_sim/match_state.gd") as GDScript
+	var match_rules_script: GDScript = load("res://core_sim/match_rules.gd") as GDScript
+	var st: Variant = match_state_script.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	assert_eq(st.players[4].position, Vector2(11.0, 6.0), "Kicking team uses kickoff_attack_position (player 4 at 11,6)")
+	assert_true(st.players[4].has_ball, "Taker starts with ball")
+	assert_eq(st.players[10].position, Vector2(right.players[4].kickoff_defense_position), "Defending team uses kickoff_defense_position")
+
+	# Flip kickoff to RIGHT via setup_kickoff
+	match_rules_script.setup_kickoff(st, SimConstantsScript.TeamSide.RIGHT)
+	assert_eq(st.players[11].position, Vector2(11.0, 6.0), "RIGHT striker takes kickoff at (11,6)")
+	assert_true(st.players[11].has_ball, "RIGHT taker starts with ball")
+	assert_eq(st.players[4].position, Vector2(left.players[4].kickoff_defense_position), "LEFT switches to kickoff_defense_position")
+
+	# 4. Legacy JSON without kickoff_attack_position / kickoff_defense_position auto-migrates cleanly
+	var leg_dict: Dictionary = PresetSerializerScript.to_dict(left)
+	for pd: Dictionary in leg_dict["players"] as Array:
+		pd.erase("kickoff_attack_position")
+		pd.erase("kickoff_defense_position")
+	var mig_res: Dictionary = PresetSerializerScript.from_json(JSON.stringify(leg_dict))
+	assert_true(bool(mig_res["ok"]), "Legacy JSON auto-migrates dual kickoff formations")
+	var mig_preset: TeamPresetScript = mig_res["preset"] as TeamPresetScript
+	assert_true(PresetValidatorScript.validate_preset(mig_preset).is_valid, "Migrated preset passes full validation")

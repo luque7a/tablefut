@@ -1,0 +1,47 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1200,
+      "h": 1380,
+      "title": "Logo Futic"
+    },
+    {
+      "file": "Regras.dc.html",
+      "x": 1280,
+      "y": 0,
+      "w": 1200,
+      "h": 900,
+      "title": "01 Uso do logo"
+    },
+    {
+      "file": "Cores.dc.html",
+      "x": 2560,
+      "y": 0,
+      "w": 1200,
+      "h": 900,
+      "title": "02 Cores e tipografia"
+    },
+    {
+      "file": "Grafismos.dc.html",
+      "x": 1280,
+      "y": 1020,
+      "w": 1200,
+      "h": 900,
+      "title": "03 Linguagem gráfica"
+    },
+    {
+      "file": "Aplicacoes.dc.html",
+      "x": 2560,
+      "y": 1020,
+      "w": 1200,
+      "h": 900,
+      "title": "04 Aplicações"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

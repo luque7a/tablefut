@@ -6,6 +6,7 @@ extends Node3D
 
 const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const CelMatteShader: Shader = preload("res://client/shaders/cel_matte_2tone.gdshader")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 
 const PITCH_CENTER: Vector3 = Vector3(11.0, 0.0, 6.0)
 
@@ -88,26 +89,26 @@ func _make_cel_mat(col: Color, shadow_strength: float = 0.34) -> ShaderMaterial:
 
 
 func _init_materials() -> void:
-	_mat_wood_frame = _make_cel_mat(Color(0.44, 0.28, 0.16, 1.0), 0.36)
-	_mat_brass_corner = _make_cel_mat(Color(0.86, 0.68, 0.26, 1.0), 0.30)
-	_mat_slate_deck = _make_cel_mat(Color(0.20, 0.24, 0.30, 1.0), 0.32)
-	_mat_apron_turf = _make_cel_mat(Color(0.15, 0.45, 0.20, 1.0), 0.34)
-	_mat_concrete = _make_cel_mat(Color(0.42, 0.46, 0.52, 1.0), 0.34)
-	_mat_canopy = _make_cel_mat(Color(0.28, 0.34, 0.42, 1.0), 0.34)
-	_mat_metal_pole = _make_cel_mat(Color(0.66, 0.70, 0.76, 1.0), 0.28)
+	_mat_wood_frame = _make_cel_mat(Color(0.31, 0.22, 0.13, 1.0), 0.36)
+	_mat_brass_corner = _make_cel_mat(FuticBrandScript.GOLD, 0.30)
+	_mat_slate_deck = _make_cel_mat(FuticBrandScript.NIGHT_TURF, 0.32)
+	_mat_apron_turf = _make_cel_mat(Color(0.10, 0.27, 0.21, 1.0), 0.34)
+	_mat_concrete = _make_cel_mat(Color(0.38, 0.41, 0.38, 1.0), 0.34)
+	_mat_canopy = _make_cel_mat(FuticBrandScript.NIGHT_TURF_CARD, 0.34)
+	_mat_metal_pole = _make_cel_mat(FuticBrandScript.PARCHMENT.darkened(0.18), 0.28)
 
 	_mat_led_emissive = StandardMaterial3D.new()
-	_mat_led_emissive.albedo_color = Color(1.0, 0.96, 0.84, 1.0)
+	_mat_led_emissive.albedo_color = FuticBrandScript.CHALK
 	_mat_led_emissive.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	_mat_dugout_glass = StandardMaterial3D.new()
-	_mat_dugout_glass.albedo_color = Color(0.76, 0.88, 0.98, 0.30)
+	_mat_dugout_glass.albedo_color = Color(FuticBrandScript.PARCHMENT, 0.28)
 	_mat_dugout_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_dugout_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	_mat_board_left = _make_cel_mat(_left_primary, 0.32)
 	_mat_board_right = _make_cel_mat(_right_primary, 0.32)
-	_mat_board_neutral = _make_cel_mat(Color(0.26, 0.30, 0.36, 1.0), 0.32)
+	_mat_board_neutral = _make_cel_mat(FuticBrandScript.NIGHT_TURF, 0.32)
 
 	_mat_flag_left = _make_cel_mat(_left_primary, 0.28)
 	_mat_flag_right = _make_cel_mat(_right_primary, 0.28)
@@ -142,6 +143,7 @@ func _build_perimeter_boards_and_dugouts() -> void:
 	# North perimeter advertising boards split into Left / Neutral / Right accents (bottom y = -0.05, top y = 0.36)
 	_add_box(_boards_root, "BoardNorth_Left", Vector3(8.5, 0.41, 0.14), Vector3(2.8, 0.155, -1.95), _mat_board_left)
 	_add_box(_boards_root, "BoardNorth_Center", Vector3(7.6, 0.41, 0.14), Vector3(11.0, 0.155, -1.95), _mat_board_neutral)
+	_add_box(_boards_root, "BoardNorth_GoldTrim", Vector3(7.6, 0.05, 0.16), Vector3(11.0, 0.385, -1.95), _mat_brass_corner)
 	_add_box(_boards_root, "BoardNorth_Right", Vector3(8.5, 0.41, 0.14), Vector3(19.2, 0.155, -1.95), _mat_board_right)
 
 	# West & East boards behind goals (excluding low profile around goal nets; bottom y = -0.05, top y = 0.36)
@@ -153,6 +155,7 @@ func _build_perimeter_boards_and_dugouts() -> void:
 	# Low South tabletop edge rail & miniature team dugouts (unobstructed camera view; bottom y = -0.05, top y = 0.20)
 	_add_box(_boards_root, "BoardSouth_Left", Vector3(6.2, 0.25, 0.12), Vector3(2.2, 0.075, 14.0), _mat_board_left)
 	_add_box(_boards_root, "BoardSouth_Center", Vector3(4.0, 0.25, 0.12), Vector3(11.0, 0.075, 14.0), _mat_board_neutral)
+	_add_box(_boards_root, "BoardSouth_GoldTrim", Vector3(4.0, 0.04, 0.14), Vector3(11.0, 0.22, 14.0), _mat_brass_corner)
 	_add_box(_boards_root, "BoardSouth_Right", Vector3(6.2, 0.25, 0.12), Vector3(19.8, 0.075, 14.0), _mat_board_right)
 
 	_build_dugout("DugoutLeft", Vector3(7.4, 0.0, 13.75), _mat_board_left)

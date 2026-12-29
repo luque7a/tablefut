@@ -34,6 +34,7 @@ const PRIORITY_LAYER_4_TOP: int = 5
 
 const ALPHA_ARROW_INACTIVE: float = 0.35
 const ALPHA_ARROW_ACTIVE: float = 1.00
+const ALPHA_TEAMMATE_DRAFT: float = 0.50
 const ALPHA_ZONE_SUBTLE: float = 0.15
 const ALPHA_ZONE_HIGHLIGHT: float = 0.55
 
@@ -43,6 +44,12 @@ var _last_overlay_data: Dictionary = {}
 var _hover_marker: MeshInstance3D = null
 var _drag_preview_root: Node3D = null
 var _mov_range_tiles_root: Node3D = null
+var _int_zone_roots: Dictionary = {} # player_id (int) -> Node3D
+var _bote_ring_roots: Dictionary = {} # player_id (int) -> Node3D
+var _jdc_ring_roots: Dictionary = {} # player_id (int) -> Node3D
+var _offside_flag_roots: Dictionary = {} # player_id (int) -> Node3D
+var _gk_zone_root: Node3D = null
+var _gk_zone_player_id: int = -1
 var _last_drag_preview_tiles_count: int = 0
 
 
@@ -145,19 +152,17 @@ func set_drag_preview(preview: Dictionary) -> void:
 
 	var col: Color = Color(0.25, 0.88, 1.0, 0.98)
 	var dashed: bool = (phase == 2)
-	if phase == 2:
+	if kind == "slide":
+		var in_range_s: bool = bool(preview.get("in_range", true))
+		col = Color(1.0, 0.56, 0.14, 0.98) if in_range_s else Color(1.0, 0.28, 0.24, 0.96)
+		dashed = false
+	elif phase == 2:
 		col = Color(1.0, 0.86, 0.22, 0.98)
 		dashed = true
 	elif kind == "shoot":
-		col = Color(1.0, 0.36, 0.20, 0.98)
+		var g_chance: float = float(preview.get("goal_chance", 0.5))
+		col = _goal_chance_color(g_chance)
 		dashed = true
-		var gk_lbl: String = str(preview.get("gk_outcome_label", ""))
-		if gk_lbl == "Fura-Luva":
-			col = Color(0.25, 0.95, 0.45, 0.98)
-		elif gk_lbl == "Rebote":
-			col = Color(1.0, 0.78, 0.15, 0.98)
-		elif gk_lbl == "Encaixe":
-			col = Color(0.95, 0.30, 0.30, 0.98)
 	elif kind == "pass":
 		col = Color(0.25, 0.98, 0.55, 0.98)
 		dashed = true
@@ -172,7 +177,37 @@ func set_drag_preview(preview: Dictionary) -> void:
 	_add_circle_ring(_drag_preview_root, to_pos, 0.34, 24, 0.055, LAYER_4_TOP_Y + 0.006, mat_prev, "DragPreviewTargetRing")
 	_add_handle_disc(_drag_preview_root, to_pos, 0.20, LAYER_4_TOP_Y + 0.006, mat_prev, "DragPreviewHandle")
 
-	if kind == "move":
+	if kind == "slide":
+		var max_slide_dist: float = float(preview.get("max_dist", 0.0))
+		if max_slide_dist > 0.1:
+			var slide_fill: Color = Color(1.0, 0.56, 0.14, 0.24)
+			var slide_border: Color = Color(1.0, 0.72, 0.24, 0.65)
+			_last_drag_preview_tiles_count = _add_reachable_tiles_grid(
+				_drag_preview_root,
+				from_pos,
+				max_slide_dist,
+				slide_fill,
+				slide_border,
+				LAYER_3_ZONES_Y + 0.004,
+				PRIORITY_LAYER_3_ZONES,
+				"DragSlideTiles",
+				true
+			)
+		_add_single_tile_highlight(
+			_drag_preview_root,
+			to_pos,
+			Color(col.r, col.g, col.b, 0.40),
+			LAYER_3_ZONES_Y + 0.005,
+			PRIORITY_LAYER_3_ZONES,
+			"SlideTargetTile"
+		)
+		var in_range_d: bool = bool(preview.get("in_range", true))
+		if in_range_d and preview.has("deflection_end"):
+			var defl_end: Vector2 = preview["deflection_end"] as Vector2
+			if to_pos.distance_squared_to(defl_end) > 1e-6:
+				var mat_defl: StandardMaterial3D = _make_overlay_mat(Color(1.0, 0.78, 0.22, 0.88), PRIORITY_LAYER_4_TOP)
+				_add_dashed_arrow(_drag_preview_root, to_pos, defl_end, 0.06, LAYER_4_TOP_Y + 0.004, mat_defl, "SlideDeflPreview")
+	elif kind == "move":
 		var max_dist: float = float(preview.get("max_dist", 0.0))
 		if max_dist > 0.1:
 			var tile_fill: Color = Color(1.0, 0.82, 0.18, 0.24) if phase == 2 else Color(0.18, 0.78, 1.0, 0.24)
@@ -213,7 +248,16 @@ func set_drag_preview(preview: Dictionary) -> void:
 				"DragPassTiles",
 				true
 			)
-		if kind == "pass":
+		if kind == "shoot":
+			var drag_goal_pct: int = int(preview.get("goal_chance_pct", int(round(float(preview.get("goal_chance", 0.0)) * 100.0))))
+			_add_goal_chance_badge_3d(_drag_preview_root, to_pos, drag_goal_pct, col, "DragShotGoalLabel")
+			if preview.has("gk_pos") and preview.has("gk_dive_end_pos"):
+				var d_gk_pos: Vector2 = preview["gk_pos"] as Vector2
+				var d_gk_end: Vector2 = preview["gk_dive_end_pos"] as Vector2
+				if d_gk_pos.distance_to(d_gk_end) > 0.10:
+					var mat_gk_dive: StandardMaterial3D = _make_overlay_mat(Color(0.35, 0.85, 1.0, 0.72), PRIORITY_LAYER_4_TOP)
+					_add_dashed_arrow(_drag_preview_root, d_gk_pos, d_gk_end, 0.055, LAYER_4_TOP_Y + 0.004, mat_gk_dive, "DragGkDivePreview")
+		elif kind == "pass":
 			var target_tile_col: Color = Color(1.0, 0.86, 0.22, 0.44) if phase == 2 else Color(0.25, 0.98, 0.55, 0.42)
 			_add_single_tile_highlight(
 				_drag_preview_root,
@@ -257,6 +301,12 @@ func _ensure_layers() -> void:
 func _clear_layers() -> void:
 	_ensure_layers()
 	_mov_range_tiles_root = null
+	_int_zone_roots.clear()
+	_bote_ring_roots.clear()
+	_jdc_ring_roots.clear()
+	_offside_flag_roots.clear()
+	_gk_zone_root = null
+	_gk_zone_player_id = -1
 	for idx_var: Variant in _layers.keys():
 		var layer_node: Node3D = _layers[idx_var] as Node3D
 		if layer_node == null:
@@ -266,6 +316,52 @@ func _clear_layers() -> void:
 			child.free()
 
 
+func sync_live_positions(players_pos: Dictionary) -> void:
+	for pid_var: Variant in players_pos.keys():
+		var pos_var: Variant = players_pos[pid_var]
+		if not (pos_var is Vector2):
+			continue
+		var pos: Vector2 = pos_var as Vector2
+		var pid: int = int(pid_var)
+		var world_xz: Vector3 = Vector3(pos.x, 0.0, pos.y)
+
+		var z_root: Node3D = _int_zone_roots.get(pid, null) as Node3D
+		if z_root != null and is_instance_valid(z_root):
+			z_root.position = world_xz
+
+		var b_root: Node3D = _bote_ring_roots.get(pid, null) as Node3D
+		if b_root != null and is_instance_valid(b_root):
+			b_root.position = world_xz
+
+		var j_root: Node3D = _jdc_ring_roots.get(pid, null) as Node3D
+		if j_root != null and is_instance_valid(j_root):
+			j_root.position = world_xz
+
+		var f_root: Node3D = _offside_flag_roots.get(pid, null) as Node3D
+		if f_root != null and is_instance_valid(f_root):
+			f_root.position = world_xz
+
+		if pid == _gk_zone_player_id and _gk_zone_root != null and is_instance_valid(_gk_zone_root):
+			_gk_zone_root.position = world_xz
+
+
+func set_playback_visual_mode(playing: bool) -> void:
+	_ensure_layers()
+	if _mov_range_tiles_root != null and is_instance_valid(_mov_range_tiles_root):
+		_mov_range_tiles_root.visible = not playing
+	if playing:
+		if _hover_marker != null and is_instance_valid(_hover_marker):
+			_hover_marker.visible = false
+		if _drag_preview_root != null and is_instance_valid(_drag_preview_root):
+			_drag_preview_root.visible = false
+	else:
+		if _drag_preview_root != null and is_instance_valid(_drag_preview_root):
+			_drag_preview_root.visible = true
+	var layer4: Node3D = _layers.get(4, null) as Node3D
+	if layer4 != null and is_instance_valid(layer4):
+		layer4.visible = not playing
+
+
 # ------------------------------------------------------------------------------
 # Main Rebuild
 # ------------------------------------------------------------------------------
@@ -273,9 +369,14 @@ func rebuild(
 	state: MatchStateScript,
 	orders: TurnOrdersScript,
 	selected_player_id: int,
-	controlled_team_id: int
+	controlled_team_id: int,
+	slide_tackle_armed: bool = false,
+	teammate_orders: TurnOrdersScript = null
 ) -> Dictionary:
 	_clear_layers()
+	var layer4_node: Node3D = _layers.get(4, null) as Node3D
+	if layer4_node != null:
+		layer4_node.visible = true
 	if state == null:
 		_last_overlay_data = {}
 		return _last_overlay_data
@@ -309,7 +410,19 @@ func rebuild(
 		var mov_origin: Vector2 = Vector2.ZERO
 		var mov_range: float = 0.0
 		var mov_phase: int = 0
-		if sel_p1 == null or not sel_p1.has_movement():
+		var is_slide_grid: bool = false
+		if slide_tackle_armed:
+			is_slide_grid = true
+			if sel_p1 == null or not sel_p1.has_movement():
+				mov_origin = sel_p.position
+				mov_range = sel_p.get_slide_tackle_distance()
+				mov_phase = 1
+			elif not sel_p1.is_slide_tackle():
+				var rem_s: float = total_mov - dist_1
+				mov_origin = center_1
+				mov_range = minf(rem_s, sel_p.get_slide_tackle_distance())
+				mov_phase = 2
+		elif sel_p1 == null or not sel_p1.has_movement():
 			mov_origin = sel_p.position
 			mov_range = total_mov
 			mov_phase = 1
@@ -323,8 +436,8 @@ func rebuild(
 			_mov_range_tiles_root = Node3D.new()
 			_mov_range_tiles_root.name = "MovRangeTilesRoot"
 			get_layer_node(3).add_child(_mov_range_tiles_root)
-			var m_fill: Color = Color(1.0, 0.82, 0.18, 0.22) if mov_phase == 2 else Color(0.18, 0.78, 1.0, 0.22)
-			var m_border: Color = Color(1.0, 0.90, 0.32, 0.55) if mov_phase == 2 else Color(0.32, 0.90, 1.0, 0.55)
+			var m_fill: Color = Color(1.0, 0.56, 0.14, 0.24) if is_slide_grid else (Color(1.0, 0.82, 0.18, 0.22) if mov_phase == 2 else Color(0.18, 0.78, 1.0, 0.22))
+			var m_border: Color = Color(1.0, 0.72, 0.24, 0.65) if is_slide_grid else (Color(1.0, 0.90, 0.32, 0.55) if mov_phase == 2 else Color(0.32, 0.90, 1.0, 0.55))
 			reachable_mov_tiles_count = _add_reachable_tiles_grid(
 				_mov_range_tiles_root,
 				mov_origin,
@@ -342,6 +455,9 @@ func rebuild(
 	# --------------------------------------------------------------------------
 	var involved_pass_ids: Dictionary = _compute_involved_pass_ids(orders, selected_player_id)
 	var arrows_info: Dictionary = _build_layer4_arrows(state, orders, selected_player_id, controlled_team_id, involved_pass_ids)
+	if teammate_orders != null:
+		var mate_opacities: Dictionary = _build_layer4_teammate_draft_arrows(state, teammate_orders, orders, controlled_team_id)
+		arrows_info["teammate_opacities"] = mate_opacities
 	var duel_info: Dictionary = _compute_and_draw_duels(state, sel_p, sel_p1, sel_p2)
 	var dispersion_info: Dictionary = _compute_and_draw_dispersion(sel_p, sel_p1, sel_p2)
 	var shot_info: Dictionary = _compute_and_draw_shot_projection(state, controlled_team_id, sel_p, sel_p1, sel_p2)
@@ -390,9 +506,10 @@ func get_hud_summary_text() -> String:
 	var parts: Array[String] = []
 	var shot_d: Dictionary = _last_overlay_data.get("shot_projection", {}) as Dictionary
 	if bool(shot_d.get("active", false)):
+		var gpct: int = int(shot_d.get("goal_chance_pct", int(round(float(shot_d.get("goal_chance", 0.0)) * 100.0))))
 		var pct: int = int(round(float(shot_d.get("fin_accuracy", 0.0)) * 100.0))
 		var sk_tag: String = " [%s]" % str(shot_d.get("skill_id", "")) if not str(shot_d.get("skill_id", "")).is_empty() else ""
-		parts.append("FIN: %d%% -> %s%s" % [pct, str(shot_d.get("gk_outcome_label", "")), sk_tag])
+		parts.append("GOL: %d%% | FIN: %d%% -> %s%s" % [gpct, pct, str(shot_d.get("gk_outcome_label", "")), sk_tag])
 
 	var disp_d: Dictionary = _last_overlay_data.get("dispersion", {}) as Dictionary
 	if bool(disp_d.get("active", false)):
@@ -507,7 +624,12 @@ func _build_layer1_gk_zone(
 
 	var alpha: float = 0.55 if has_aimed_shot else 0.25
 	var mat: StandardMaterial3D = _make_overlay_mat(Color(0.20, 0.78, 0.96, alpha), PRIORITY_LAYER_1_GK)
-	_add_line_segment(get_layer_node(1), seg[0], seg[1], 0.22, LAYER_1_GK_Y, mat, "GKZoneSeg")
+	_gk_zone_root = Node3D.new()
+	_gk_zone_root.name = "GKZoneRoot"
+	_gk_zone_root.position = Vector3(opp_gk.position.x, 0.0, opp_gk.position.y)
+	get_layer_node(1).add_child(_gk_zone_root)
+	_gk_zone_player_id = opp_gk.player_id
+	_add_line_segment(_gk_zone_root, seg[0] - opp_gk.position, seg[1] - opp_gk.position, 0.22, LAYER_1_GK_Y, mat, "GKZoneSeg")
 
 	return {
 		"visible": true,
@@ -589,7 +711,12 @@ func _build_layer3_zones(
 		var alpha: float = ALPHA_ZONE_HIGHLIGHT if highlighted else ALPHA_ZONE_SUBTLE
 		var col: Color = Color(0.25, 0.70, 1.0, alpha) if p.team_id == SimConstantsScript.TeamSide.LEFT else Color(1.0, 0.40, 0.30, alpha)
 		var mat: StandardMaterial3D = _make_overlay_mat(col, PRIORITY_LAYER_3_ZONES)
-		_add_circle_ring(get_layer_node(3), p.position, radius, 24, 0.045, LAYER_3_ZONES_Y, mat, "IntZone_%d" % p.player_id)
+		var z_root: Node3D = Node3D.new()
+		z_root.name = "IntZoneRoot_%d" % p.player_id
+		z_root.position = Vector3(p.position.x, 0.0, p.position.y)
+		get_layer_node(3).add_child(z_root)
+		_int_zone_roots[p.player_id] = z_root
+		_add_circle_ring(z_root, Vector2.ZERO, radius, 24, 0.045, LAYER_3_ZONES_Y, mat, "IntZone_%d" % p.player_id)
 
 		if highlighted:
 			highlighted_ids.append(p.player_id)
@@ -599,7 +726,7 @@ func _build_layer3_zones(
 		if crosses_block_shadow:
 			block_shadow_ids.append(p.player_id)
 			var blk_mat: StandardMaterial3D = _make_overlay_mat(Color(1.0, 0.65, 0.15, ALPHA_ZONE_HIGHLIGHT), PRIORITY_LAYER_3_ZONES)
-			_add_circle_ring(get_layer_node(3), p.position, SimConstantsScript.BLOCK_SHADOW_WIDTH * 0.5, 16, 0.07, LAYER_3_ZONES_Y + 0.002, blk_mat, "BlkShadow_%d" % p.player_id)
+			_add_circle_ring(z_root, Vector2.ZERO, SimConstantsScript.BLOCK_SHADOW_WIDTH * 0.5, 16, 0.07, LAYER_3_ZONES_Y + 0.002, blk_mat, "BlkShadow_%d" % p.player_id)
 
 	return {
 		"subtle_alpha": ALPHA_ZONE_SUBTLE,
@@ -670,6 +797,49 @@ func _build_layer4_arrows(
 				_add_dashed_arrow(get_layer_node(4), cur_pos, p2.action_target, 0.06, LAYER_4_ARROWS_P2_Y + 0.002, mat_act2, "P2Act_%d" % pid)
 
 	return {"opacities": arrow_opacities}
+
+
+func _build_layer4_teammate_draft_arrows(
+	state: MatchStateScript,
+	teammate_orders: TurnOrdersScript,
+	local_orders: TurnOrdersScript,
+	controlled_team_id: int
+) -> Dictionary:
+	var out: Dictionary = {}
+	if state == null or teammate_orders == null:
+		return out
+	var p1_base: Color = Color(0.55, 0.90, 1.0, 1.0) if controlled_team_id == SimConstantsScript.TeamSide.LEFT else Color(1.0, 0.62, 0.56, 1.0)
+	var p2_base: Color = Color(0.95, 0.88, 0.45, 1.0)
+	var mat1: StandardMaterial3D = _make_overlay_mat(Color(p1_base.r, p1_base.g, p1_base.b, ALPHA_TEAMMATE_DRAFT), PRIORITY_LAYER_4_ARROWS)
+	var mat2: StandardMaterial3D = _make_overlay_mat(Color(p2_base.r, p2_base.g, p2_base.b, ALPHA_TEAMMATE_DRAFT), PRIORITY_LAYER_4_ARROWS)
+
+	for pid: int in teammate_orders.get_ordered_player_ids():
+		if local_orders != null and (local_orders.get_phase1(pid) != null or local_orders.get_phase2(pid) != null):
+			continue
+		var p: PlayerStateScript = state.get_player(pid)
+		if p == null or p.team_id != controlled_team_id:
+			continue
+		out[pid] = ALPHA_TEAMMATE_DRAFT
+		var cur_pos: Vector2 = p.position
+		var p1: PhaseOrderScript = teammate_orders.get_phase1(pid)
+		var p2: PhaseOrderScript = teammate_orders.get_phase2(pid)
+		if p1 != null:
+			for wp_idx: int in range(p1.waypoints.size()):
+				var wp: Vector2 = p1.waypoints[wp_idx]
+				_add_dashed_arrow(get_layer_node(4), cur_pos, wp, 0.065, LAYER_4_ARROWS_P1_Y, mat1, "MateP1_%d_%d" % [pid, wp_idx])
+				cur_pos = wp
+			if p1.has_ball_action():
+				var act_col: Color = Color(1.0, 0.45, 0.35, ALPHA_TEAMMATE_DRAFT) if p1.action_type == SimConstantsScript.ActionType.SHOOT else Color(0.35, 0.95, 0.65, ALPHA_TEAMMATE_DRAFT)
+				var mat_a1: StandardMaterial3D = _make_overlay_mat(act_col, PRIORITY_LAYER_4_ARROWS)
+				_add_dashed_arrow(get_layer_node(4), cur_pos, p1.action_target, 0.055, LAYER_4_ARROWS_P1_Y + 0.002, mat_a1, "MateP1Act_%d" % pid)
+		if p2 != null:
+			for wp2_idx: int in range(p2.waypoints.size()):
+				var wp2: Vector2 = p2.waypoints[wp2_idx]
+				_add_dashed_arrow(get_layer_node(4), cur_pos, wp2, 0.06, LAYER_4_ARROWS_P2_Y, mat2, "MateP2_%d_%d" % [pid, wp2_idx])
+				cur_pos = wp2
+			if p2.has_ball_action():
+				_add_dashed_arrow(get_layer_node(4), cur_pos, p2.action_target, 0.055, LAYER_4_ARROWS_P2_Y + 0.002, mat2, "MateP2Act_%d" % pid)
+	return out
 
 
 # ------------------------------------------------------------------------------
@@ -839,16 +1009,29 @@ func _compute_and_draw_shot_projection(
 
 	var dist: float = shot_origin.distance_to(shot_order.action_target)
 	var skill_id: String = shot_order.skill_id
-	var fin_bonus: int = 4 if skill_id == "bombeta" else 0
-	var fin_cap: int = 22 if skill_id == "bombeta" else 20
-	var boosted_fin: int = mini(fin_cap, sel_p.fin + fin_bonus)
-	var acc: float = AttributeFormulasScript.shot_accuracy(mini(SimConstantsScript.ATTR_MAX, boosted_fin), dist)
-	var fin_eff: int = AttributeFormulasScript.effective_fin(boosted_fin, dist)
+	var curve_side: int = int(shot_order.skill_params.get("curve_side", 1))
+	var prob: Dictionary = MatchRulesScript.estimate_shot_goal_probability(
+		state,
+		sel_p,
+		shot_origin,
+		shot_order.action_target,
+		skill_id,
+		curve_side
+	)
+	var acc: float = float(prob.get("shot_accuracy", 0.0))
+	var fin_eff: int = int(prob.get("fin_effective", 0))
+	var goal_chance: float = float(prob.get("goal_chance", 0.0))
+	var goal_chance_pct: int = int(prob.get("goal_chance_pct", 0))
+	var block_pass_prob: float = float(prob.get("block_pass_prob", 1.0))
+	var gk_beat_prob: float = float(prob.get("gk_beat_prob", 1.0))
+	var gk_will_reach: bool = bool(prob.get("gk_will_reach", false))
+	var gk_dive_target: Vector2 = prob.get("gk_dive_target", shot_order.action_target) as Vector2
+	var gk_dive_end_pos: Vector2 = prob.get("gk_dive_end_pos", shot_order.action_target) as Vector2
 
 	var opp_team: int = 1 - controlled_team_id
 	var opp_gk: PlayerStateScript = state.get_goalkeeper(opp_team)
-	var fir_val: int = opp_gk.fir if opp_gk != null else 0
-	var outcome: int = AttributeFormulasScript.resolve_gk_vs_fin(fin_eff, fir_val)
+	var fir_val: int = int(prob.get("gk_fir", opp_gk.fir if opp_gk != null else 0))
+	var outcome: int = int(prob.get("gk_outcome", AttributeFormulasScript.resolve_gk_vs_fin(fin_eff, fir_val)))
 	var outcome_label: String = _gk_outcome_to_label(outcome)
 	var reb_dist: float = AttributeFormulasScript.gk_rebound_distance(fin_eff, fir_val) if outcome == SimConstantsScript.GkSaveOutcome.REBOUND else 0.0
 
@@ -860,7 +1043,6 @@ func _compute_and_draw_shot_projection(
 	var own_ga: Rect2 = SimConstantsScript.GOAL_AREA_LEFT if opp_team == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.GOAL_AREA_RIGHT
 
 	if is_curved:
-		var curve_side: int = int(shot_order.skill_params.get("curve_side", 1))
 		var traj: SkillHooksScript.TrajectorySpec = SkillEngineScript.build_chute_colocado_trajectory(
 			shot_origin, shot_order.action_target, curve_side
 		)
@@ -895,14 +1077,13 @@ func _compute_and_draw_shot_projection(
 			)
 			intersects_gk = gk_hit.hit
 
-	var marker_col: Color = Color(0.25, 0.95, 0.45, 0.92)
-	if outcome == SimConstantsScript.GkSaveOutcome.REBOUND:
-		marker_col = Color(1.0, 0.78, 0.15, 0.92)
-	elif outcome == SimConstantsScript.GkSaveOutcome.CLEAN_CATCH and intersects_gk:
-		marker_col = Color(0.95, 0.30, 0.30, 0.92)
-
+	var marker_col: Color = _goal_chance_color(goal_chance)
 	var mat: StandardMaterial3D = _make_overlay_mat(marker_col, PRIORITY_LAYER_4_TOP)
 	_add_circle_ring(get_layer_node(4), shot_order.action_target, 0.32, 20, 0.08, LAYER_4_TOP_Y, mat, "ShotFinMarker")
+	_add_goal_chance_badge_3d(get_layer_node(4), shot_order.action_target, goal_chance_pct, marker_col, "ShotGoalChanceLabel")
+	if opp_gk != null and opp_gk.position.distance_to(gk_dive_end_pos) > 0.10:
+		var mat_dive: StandardMaterial3D = _make_overlay_mat(Color(0.35, 0.85, 1.0, 0.65), PRIORITY_LAYER_4_TOP)
+		_add_dashed_arrow(get_layer_node(4), opp_gk.position, gk_dive_end_pos, 0.055, LAYER_4_TOP_Y, mat_dive, "ShotGkDivePreview")
 
 	return {
 		"active": true,
@@ -910,6 +1091,13 @@ func _compute_and_draw_shot_projection(
 		"is_curved": is_curved,
 		"sagitta": sagitta,
 		"distance": dist,
+		"goal_chance": goal_chance,
+		"goal_chance_pct": goal_chance_pct,
+		"block_pass_prob": block_pass_prob,
+		"gk_beat_prob": gk_beat_prob,
+		"gk_will_reach": gk_will_reach,
+		"gk_dive_target": gk_dive_target,
+		"gk_dive_end_pos": gk_dive_end_pos,
 		"fin_accuracy": acc,
 		"fin_effective": fin_eff,
 		"gk_fir": fir_val,
@@ -918,6 +1106,41 @@ func _compute_and_draw_shot_projection(
 		"rebound_distance": reb_dist,
 		"intersects_gk_zone": intersects_gk,
 	}
+
+
+static func _goal_chance_color(goal_chance: float) -> Color:
+	if goal_chance >= 0.60:
+		return Color(0.25, 0.95, 0.45, 0.95)
+	if goal_chance >= 0.30:
+		return Color(1.0, 0.78, 0.15, 0.95)
+	return Color(0.95, 0.30, 0.30, 0.95)
+
+
+func _add_goal_chance_badge_3d(
+	parent: Node3D,
+	sim_pos: Vector2,
+	goal_pct: int,
+	accent_col: Color,
+	node_name: String
+) -> Label3D:
+	var lbl: Label3D = Label3D.new()
+	lbl.name = node_name
+	lbl.text = "GOL %d%%" % goal_pct
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.double_sided = true
+	lbl.no_depth_test = true
+	lbl.render_priority = 12
+	lbl.font_size = 40
+	lbl.outline_size = 10
+	lbl.pixel_size = 0.0075
+	lbl.modulate = accent_col
+	lbl.outline_modulate = Color(0.03, 0.05, 0.08, 0.96)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lbl.position = Vector3(sim_pos.x, 1.05, sim_pos.y)
+	parent.add_child(lbl)
+	return lbl
 
 
 func _compute_and_draw_slide_deflection(
@@ -1367,6 +1590,11 @@ func _add_circle_ring(
 
 
 func _add_offside_flag(parent: Node3D, pos: Vector2, pid: int) -> void:
+	var f_root: Node3D = Node3D.new()
+	f_root.name = "OffsideFlagRoot_%d" % pid
+	f_root.position = Vector3(pos.x, 0.0, pos.y)
+	parent.add_child(f_root)
+	_offside_flag_roots[pid] = f_root
 	var mat_flag: StandardMaterial3D = _make_overlay_mat(Color(1.0, 0.20, 0.20, 0.95), PRIORITY_LAYER_4_TOP)
 	var pole: BoxMesh = BoxMesh.new()
 	pole.size = Vector3(0.04, 0.45, 0.04)
@@ -1374,9 +1602,9 @@ func _add_offside_flag(parent: Node3D, pos: Vector2, pid: int) -> void:
 	pole_mi.name = "OffsideFlag_%d" % pid
 	pole_mi.mesh = pole
 	pole_mi.material_override = mat_flag
-	pole_mi.position = Vector3(pos.x + 0.35, LAYER_4_TOP_Y + 0.22, pos.y - 0.35)
+	pole_mi.position = Vector3(0.35, LAYER_4_TOP_Y + 0.22, -0.35)
 	pole_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(pole_mi)
+	f_root.add_child(pole_mi)
 
 
 func _build_wave3_reactive_overlays(
@@ -1511,11 +1739,21 @@ func _build_wave4_defense_overlays(
 				if not jdc_ids.has(p.player_id):
 					jdc_ids.append(p.player_id)
 					var mat_jdc: StandardMaterial3D = _make_overlay_mat(Color(0.95, 0.55, 0.20, alpha * 0.85), PRIORITY_LAYER_4_TOP)
-					_add_circle_ring(layer4, p.position, SkillEngineScript.JOGO_DE_CORPO_CONTACT_RADIUS, 20, 0.04, LAYER_4_TOP_Y, mat_jdc, "JdcRing_%d" % p.player_id)
+					var j_root: Node3D = Node3D.new()
+					j_root.name = "JdcRingRoot_%d" % p.player_id
+					j_root.position = Vector3(p.position.x, 0.0, p.position.y)
+					layer4.add_child(j_root)
+					_jdc_ring_roots[p.player_id] = j_root
+					_add_circle_ring(j_root, Vector2.ZERO, SkillEngineScript.JOGO_DE_CORPO_CONTACT_RADIUS, 20, 0.04, LAYER_4_TOP_Y, mat_jdc, "JdcRing_%d" % p.player_id)
 			elif ord.skill_id == "bote_limpo":
 				var new_rad: float = p.get_interception_radius() + SkillEngineScript.BOTE_LIMPO_RADIUS_BONUS
 				var mat_bl: StandardMaterial3D = _make_overlay_mat(Color(0.30, 0.85, 1.0, alpha * 0.80), PRIORITY_LAYER_3_ZONES)
-				_add_circle_ring(layer3, p.position, new_rad, 28, 0.05, LAYER_3_ZONES_Y + 0.003, mat_bl, "BoteRing_%d" % p.player_id)
+				var b_root: Node3D = Node3D.new()
+				b_root.name = "BoteRingRoot_%d" % p.player_id
+				b_root.position = Vector3(p.position.x, 0.0, p.position.y)
+				layer3.add_child(b_root)
+				_bote_ring_roots[p.player_id] = b_root
+				_add_circle_ring(b_root, Vector2.ZERO, new_rad, 28, 0.05, LAYER_3_ZONES_Y + 0.003, mat_bl, "BoteRing_%d" % p.player_id)
 				bote_zones.append({
 					"player_id": p.player_id,
 					"radius": new_rad,

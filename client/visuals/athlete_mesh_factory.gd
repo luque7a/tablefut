@@ -353,26 +353,26 @@ static func build_face_accessory(
 
 	if acc_id == "sport_goggles":
 		# Bold curved sport goggles hugging cap/brow (character #1 style)
-		_append_band_ring(st_frame, Vector3(-0.005, 0.02, 0.0), 0.222, 0.238, 0.028, 24)
+		_append_band_ring(st_frame, Vector3(-0.005, -0.005, 0.0), 0.222, 0.238, 0.028, 24)
 		# Left & right frame housings
-		_append_ellipsoid(st_frame, Vector3(0.205, 0.015, -0.074), Vector3(0.034, 0.048, 0.064), 12, 8)
-		_append_ellipsoid(st_frame, Vector3(0.205, 0.015, 0.074), Vector3(0.034, 0.048, 0.064), 12, 8)
+		_append_ellipsoid(st_frame, Vector3(0.205, -0.010, -0.074), Vector3(0.034, 0.048, 0.064), 12, 8)
+		_append_ellipsoid(st_frame, Vector3(0.205, -0.010, 0.074), Vector3(0.034, 0.048, 0.064), 12, 8)
 		# Bridge
-		_append_ellipsoid(st_frame, Vector3(0.216, 0.022, 0.0), Vector3(0.022, 0.018, 0.032), 8, 6)
+		_append_ellipsoid(st_frame, Vector3(0.216, -0.003, 0.0), Vector3(0.022, 0.018, 0.032), 8, 6)
 		# Tinted rounded sporty lenses
-		_append_ellipsoid(st_lens, Vector3(0.224, 0.015, -0.074), Vector3(0.024, 0.037, 0.050), 12, 8)
-		_append_ellipsoid(st_lens, Vector3(0.224, 0.015, 0.074), Vector3(0.024, 0.037, 0.050), 12, 8)
+		_append_ellipsoid(st_lens, Vector3(0.224, -0.010, -0.074), Vector3(0.024, 0.037, 0.050), 12, 8)
+		_append_ellipsoid(st_lens, Vector3(0.224, -0.010, 0.074), Vector3(0.024, 0.037, 0.050), 12, 8)
 	elif acc_id == "sunglasses":
 		# Chunky stylish sunglasses hugging brow/headband (character #4 style)
-		_append_ellipsoid(st_frame, Vector3(0.208, 0.015, -0.072), Vector3(0.026, 0.045, 0.062), 12, 8)
-		_append_ellipsoid(st_frame, Vector3(0.208, 0.015, 0.072), Vector3(0.026, 0.045, 0.062), 12, 8)
-		_append_ellipsoid(st_frame, Vector3(0.216, 0.024, 0.0), Vector3(0.022, 0.015, 0.032), 8, 6)
+		_append_ellipsoid(st_frame, Vector3(0.208, -0.010, -0.072), Vector3(0.026, 0.045, 0.062), 12, 8)
+		_append_ellipsoid(st_frame, Vector3(0.208, -0.010, 0.072), Vector3(0.026, 0.045, 0.062), 12, 8)
+		_append_ellipsoid(st_frame, Vector3(0.216, -0.001, 0.0), Vector3(0.022, 0.015, 0.032), 8, 6)
 		# Temple arms curving back along head sides
-		_append_cone_segment(st_frame, Vector3(0.194, 0.025, -0.128), Vector3(-0.02, 0.020, -0.232), 0.016, 0.013, 6)
-		_append_cone_segment(st_frame, Vector3(0.194, 0.025, 0.128), Vector3(-0.02, 0.020, 0.232), 0.016, 0.013, 6)
+		_append_cone_segment(st_frame, Vector3(0.194, 0.0, -0.128), Vector3(-0.02, -0.005, -0.232), 0.016, 0.013, 6)
+		_append_cone_segment(st_frame, Vector3(0.194, 0.0, 0.128), Vector3(-0.02, -0.005, 0.232), 0.016, 0.013, 6)
 		# Lenses
-		_append_ellipsoid(st_lens, Vector3(0.223, 0.015, -0.072), Vector3(0.016, 0.033, 0.047), 12, 8)
-		_append_ellipsoid(st_lens, Vector3(0.223, 0.015, 0.072), Vector3(0.016, 0.033, 0.047), 12, 8)
+		_append_ellipsoid(st_lens, Vector3(0.223, -0.010, -0.072), Vector3(0.016, 0.033, 0.047), 12, 8)
+		_append_ellipsoid(st_lens, Vector3(0.223, -0.010, 0.072), Vector3(0.016, 0.033, 0.047), 12, 8)
 
 	var frame_mi: MeshInstance3D = MeshInstance3D.new()
 	frame_mi.name = "Frames"

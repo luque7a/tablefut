@@ -2,7 +2,7 @@ class_name AthleteAtlasGenerator
 extends RefCounted
 
 ## Generates crisp, anti-aliased, statically cached ImageTextures for:
-##  - 5x4 Mii/Wii-Sports style facial atlas (5 expressions x 4 eye/brow styles)
+##  - 5x4 stylized facial atlas (5 expressions x 4 eye/brow styles)
 ##  - 10x1 bold athletic jersey digits strip (0..9)
 ##  - Ground contact shadow disc
 ## Fully headless-safe and GL Compatibility friendly. PNG textures can override
@@ -65,16 +65,17 @@ static func get_contact_shadow_texture() -> ImageTexture:
 	if _cached_contact_shadow != null:
 		return _cached_contact_shadow
 
-	var size: int = 64
+	var size: int = 256
 	var img: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var center: Vector2 = Vector2(31.5, 31.5)
+	var center: Vector2 = Vector2(127.5, 127.5)
 	for y: int in range(size):
 		for x: int in range(size):
-			var dist: float = Vector2(float(x), float(y)).distance_to(center) / 29.0
-			# Crisp tabletop contact shadow with tight edge feather (no muddy blur)
-			var alpha: float = 1.0 - smoothstep(0.70, 0.96, dist)
-			img.set_pixel(x, y, Color(0.08, 0.14, 0.10, alpha * 0.42))
+			var dist: float = Vector2(float(x), float(y)).distance_to(center) / 120.0
+			# Crisp flat cel-shaded contact shadow disc (alpha ~0.38, zero muddy blur)
+			var alpha: float = 1.0 - smoothstep(0.92, 0.96, dist)
+			img.set_pixel(x, y, Color(0.06, 0.12, 0.09, alpha * 0.38))
 
+	img.generate_mipmaps()
 	_cached_contact_shadow = ImageTexture.create_from_image(img)
 	return _cached_contact_shadow
 
@@ -113,7 +114,7 @@ static func _draw_face_cell(img: Image, expr_id: int, style_id: int) -> void:
 			brow_drop = -5.0
 
 	if expr_id == 0 and style_id != 1:
-		# Friendly gently arched eyebrows for neutral Mii styles (#1, #8, #10)
+		# Friendly gently arched eyebrows for neutral classic styles (#1, #8, #10)
 		_draw_arc_stroke(img, ox, oy, Vector2(lx, brow_y + 11.0), 17.5, PI * 1.18, PI * 1.82, 4.2, INK_DARK)
 		_draw_arc_stroke(img, ox, oy, Vector2(rx, brow_y + 11.0), 17.5, PI * 1.18, PI * 1.82, 4.2, INK_DARK)
 	else:
@@ -204,7 +205,7 @@ static func _draw_style_eye(
 				2.8,
 				INK_DARK
 			)
-		_: # Classic Mii dark pill/round eyes (characters #1 & #10 style)
+		_: # Classic dark pill/round eyes (characters #1 & #10 style)
 			var r_x: float = 8.4 if style_id == 2 else 7.8
 			var r_y: float = (10.8 if style_id == 2 else 10.0) * scale_y
 			_draw_ellipse(img, ox, oy, center, Vector2(r_x, r_y), INK_DARK)

@@ -60,7 +60,13 @@ static func create_from_presets(
 			var p_preset: PlayerPresetScript = left_preset.players[slot]
 			if p_preset == null:
 				continue
-			var pos: Vector2 = Vector2(p_preset.kickoff_position)
+			var ko_cell_l: Vector2i = p_preset.kickoff_position
+			if kickoff_team == SimConstantsScript.TeamSide.LEFT:
+				if p_preset.kickoff_attack_position != Vector2i(-1, -1):
+					ko_cell_l = p_preset.kickoff_attack_position
+			elif p_preset.kickoff_defense_position != Vector2i(-1, -1):
+				ko_cell_l = p_preset.kickoff_defense_position
+			var pos: Vector2 = Vector2(ko_cell_l)
 			var ps: PlayerStateScript = PlayerStateScript.from_preset(
 				p_preset,
 				next_id,
@@ -76,7 +82,13 @@ static func create_from_presets(
 			var p_preset: PlayerPresetScript = right_preset.players[slot]
 			if p_preset == null:
 				continue
-			var pos: Vector2 = Vector2(p_preset.kickoff_position)
+			var ko_cell_r: Vector2i = p_preset.kickoff_position
+			if kickoff_team == SimConstantsScript.TeamSide.RIGHT:
+				if p_preset.kickoff_attack_position != Vector2i(-1, -1):
+					ko_cell_r = p_preset.kickoff_attack_position
+			elif p_preset.kickoff_defense_position != Vector2i(-1, -1):
+				ko_cell_r = p_preset.kickoff_defense_position
+			var pos: Vector2 = Vector2(ko_cell_r)
 			var ps: PlayerStateScript = PlayerStateScript.from_preset(
 				p_preset,
 				next_id,

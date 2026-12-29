@@ -362,6 +362,24 @@ func test_offside_rules_and_resets() -> void:
 	MatchRulesScript.reset_offside_for_team(s4, SimConstantsScript.TeamSide.LEFT)
 	assert_true(not s4.get_player(2).is_offside_flagged, "Defender touch resets LEFT offside flags")
 
+	# 5. Offside restart separates taker and offside attacker (no overlap, exclusion >= 2.5)
+	var s5: MatchStateScript = _make_match()
+	var offender: PlayerStateScript = s5.get_player(2)
+	var def_closest: PlayerStateScript = s5.get_player(7)
+	offender.position = Vector2(18, 6)
+	def_closest.position = Vector2(16, 6)
+	MatchRulesScript.setup_offside_restart(s5, SimConstantsScript.TeamSide.RIGHT, offender.position)
+	assert_eq(def_closest.position, Vector2(18, 6), "Closest defender takes ball at offside restart spot")
+	assert_true(def_closest.has_ball, "Defending taker owns the ball after offside restart")
+	assert_true(offender.position.distance_to(def_closest.position) > SimConstantsScript.SET_PIECE_EXCLUSION_RADIUS, "Offside attacker pushed outside 2.5 exclusion radius from taker")
+	var used_cells: Dictionary = {}
+	for p_chk: PlayerStateScript in s5.players:
+		if p_chk == null:
+			continue
+		var cell_k: Vector2i = Vector2i(int(round(p_chk.position.x)), int(round(p_chk.position.y)))
+		assert_true(not used_cells.has(cell_k), "No two players share cell %s after offside restart" % str(cell_k))
+		used_cells[cell_k] = true
+
 
 func test_set_pieces_exclusions_timeout_and_extra_corner() -> void:
 	# 1. Goal Kick removes Penalty Area invaders + blocks PA entry during Phase 1
@@ -490,3 +508,182 @@ func test_tiebreakers_golden_goal_tactical_and_auto_penalties() -> void:
 	var auto_b: TiebreakersScript.AutoShootoutResult = TiebreakersScript.resolve_auto_penalty_shootout(s_pen, 5555)
 	assert_eq(auto_a.winner_team, auto_b.winner_team, "Auto penalties deterministic by seed")
 	assert_true(auto_a.winner_team == 0 or auto_a.winner_team == 1, "Auto penalties produce a winner")
+
+
+func test_gk_reactive_dive_and_goal_probability_algorithm() -> void:
+	var hit_seed: int = 1
+	for s_try: int in range(1, 200):
+		var sr: MatchRulesScript.ShotResolution = MatchRulesScript.resolve_shot_aim(20, Vector2(15.0, 6.0), Vector2(22.5, 8.3), MatchRulesScript.make_rng(s_try))
+		if sr.on_target:
+			hit_seed = s_try
+			break
+
+	var clear_defenders: Callable = func(st: MatchStateScript) -> void:
+		for i: int in range(7, 12):
+			st.get_player(i).position = Vector2(20.0 - float(i - 6), 12.0)
+
+	# 1. Corner shot triggers gk_dive and physically moves GK toward the ball even if it scores
+	var s_corner: MatchStateScript = _make_match()
+	clear_defenders.call(s_corner)
+	s_corner.turn_seed = hit_seed
+	var sh: PlayerStateScript = s_corner.get_player(1)
+	var gk: PlayerStateScript = s_corner.get_player(6)
+	sh.position = Vector2(15.0, 6.0)
+	sh.fin = 20
+	sh.pot = 20
+	gk.position = Vector2(21.5, 6.0)
+	gk.alc = 0
+	gk.mov = 0
+	gk.fir = 20
+	_set_ball_owner(s_corner, 1)
+	var ord_corner: TurnOrdersScript = TurnOrdersScript.new()
+	ord_corner.team_id = SimConstantsScript.TeamSide.LEFT
+	ord_corner.set_phase1(1, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 8.3)))
+	var gk_start_y: float = gk.position.y
+	var res_corner: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_corner, ord_corner, TurnOrdersScript.new(), false)
+	assert_true(res_corner.has_event("gk_dive"), "Corner shot emits gk_dive sub-tick event")
+	assert_true(gk.position.y > gk_start_y + 0.10, "GK physically dives toward the corner ball")
+
+	# 2. High ALC / Ponte dives farther & faster and saves a shot that a low-ALC GK misses
+	var s_low_alc: MatchStateScript = _make_match()
+	clear_defenders.call(s_low_alc)
+	s_low_alc.turn_seed = hit_seed
+	s_low_alc.get_player(1).position = Vector2(14.5, 6.0)
+	s_low_alc.get_player(1).fin = 20
+	s_low_alc.get_player(1).pot = 6
+	s_low_alc.get_player(6).position = Vector2(21.5, 6.0)
+	s_low_alc.get_player(6).alc = 0
+	s_low_alc.get_player(6).mov = 0
+	s_low_alc.get_player(6).fir = 20
+	_set_ball_owner(s_low_alc, 1)
+	var ord_ponte_test: TurnOrdersScript = TurnOrdersScript.new()
+	ord_ponte_test.team_id = SimConstantsScript.TeamSide.LEFT
+	ord_ponte_test.set_phase1(1, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 8.0)))
+	var res_low_alc: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_low_alc, ord_ponte_test, TurnOrdersScript.new(), false)
+
+	var s_high_alc: MatchStateScript = _make_match()
+	clear_defenders.call(s_high_alc)
+	s_high_alc.turn_seed = hit_seed
+	s_high_alc.get_player(1).position = Vector2(14.5, 6.0)
+	s_high_alc.get_player(1).fin = 20
+	s_high_alc.get_player(1).pot = 6
+	s_high_alc.get_player(6).position = Vector2(21.5, 6.0)
+	s_high_alc.get_player(6).alc = 20
+	s_high_alc.get_player(6).mov = 20
+	s_high_alc.get_player(6).fir = 20
+	s_high_alc.get_player(6).equipped_skills = ["ponte"]
+	_set_ball_owner(s_high_alc, 1)
+	var r_ponte: TurnOrdersScript = TurnOrdersScript.new()
+	r_ponte.team_id = SimConstantsScript.TeamSide.RIGHT
+	var po_ponte: PhaseOrderScript = _make_order([])
+	po_ponte.skill_id = "ponte"
+	r_ponte.set_phase1(6, po_ponte)
+	var res_high_alc: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_high_alc, ord_ponte_test, r_ponte, false)
+	assert_true(res_low_alc.has_event("gk_dive"), "Low-ALC GK still dives")
+	assert_true(res_high_alc.has_event("gk_dive"), "High-ALC + Ponte GK dives")
+	assert_true(res_high_alc.has_event("gk_clean_catch"), "High-ALC + Ponte GK dives far enough to save corner shot")
+	var low_dist: float = float(res_low_alc.get_first_event("gk_dive").meta.get("max_dist", 0.0))
+	var high_dist: float = float(res_high_alc.get_first_event("gk_dive").meta.get("max_dist", 0.0))
+	assert_true(high_dist > low_dist + 0.5, "High-ALC + Ponte yields greater dive max distance")
+	assert_true(s_low_alc.score_left == 1 or s_low_alc.get_player(6).position.y < s_high_alc.get_player(6).position.y or not res_low_alc.has_event("gk_clean_catch"), "Low-ALC GK cannot match high-ALC + Ponte reach")
+
+	# 3. Higher POT gives shot less dive reaction time and beats mid-ALC GK
+	var s_slow_pot: MatchStateScript = _make_match()
+	clear_defenders.call(s_slow_pot)
+	s_slow_pot.turn_seed = hit_seed
+	s_slow_pot.get_player(1).position = Vector2(15.5, 6.0)
+	s_slow_pot.get_player(1).fin = 20
+	s_slow_pot.get_player(1).pot = 0
+	s_slow_pot.get_player(6).position = Vector2(21.5, 6.0)
+	s_slow_pot.get_player(6).alc = 12
+	s_slow_pot.get_player(6).mov = 12
+	s_slow_pot.get_player(6).fir = 20
+	_set_ball_owner(s_slow_pot, 1)
+	var s_fast_pot: MatchStateScript = _make_match()
+	clear_defenders.call(s_fast_pot)
+	s_fast_pot.turn_seed = hit_seed
+	s_fast_pot.get_player(1).position = Vector2(15.5, 6.0)
+	s_fast_pot.get_player(1).fin = 20
+	s_fast_pot.get_player(1).pot = 20
+	s_fast_pot.get_player(6).position = Vector2(21.5, 6.0)
+	s_fast_pot.get_player(6).alc = 12
+	s_fast_pot.get_player(6).mov = 12
+	s_fast_pot.get_player(6).fir = 20
+	_set_ball_owner(s_fast_pot, 1)
+	var ord_pot: TurnOrdersScript = TurnOrdersScript.new()
+	ord_pot.team_id = SimConstantsScript.TeamSide.LEFT
+	ord_pot.set_phase1(1, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 7.6)))
+	var r_slow_p: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_slow_pot, ord_pot, TurnOrdersScript.new(), false)
+	var r_fast_p: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_fast_pot, ord_pot, TurnOrdersScript.new(), false)
+	assert_true(r_slow_p.has_event("gk_dive") and r_fast_p.has_event("gk_dive"), "Both slow and fast shots trigger gk_dive")
+	assert_true(s_fast_pot.get_player(6).position.y <= s_slow_pot.get_player(6).position.y + SimConstantsScript.EPSILON, "Faster POT shot leaves GK less travel before ball arrives")
+
+	# 4. Sliding GK does NOT launch a reactive dive
+	var s_gk_sl: MatchStateScript = _make_match()
+	clear_defenders.call(s_gk_sl)
+	s_gk_sl.turn_seed = hit_seed
+	s_gk_sl.get_player(1).position = Vector2(18.0, 6.0)
+	s_gk_sl.get_player(1).fin = 20
+	s_gk_sl.get_player(6).position = Vector2(21.0, 5.0)
+	s_gk_sl.get_player(6).mov = 10
+	s_gk_sl.get_player(6).alc = 20
+	s_gk_sl.get_player(6).fir = 20
+	_set_ball_owner(s_gk_sl, 1)
+	var ord_sl_l: TurnOrdersScript = TurnOrdersScript.new()
+	ord_sl_l.team_id = SimConstantsScript.TeamSide.LEFT
+	ord_sl_l.set_phase1(1, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 6.0)))
+	var ord_sl_r: TurnOrdersScript = TurnOrdersScript.new()
+	ord_sl_r.team_id = SimConstantsScript.TeamSide.RIGHT
+	ord_sl_r.set_phase1(6, _make_order([Vector2(21.0, 7.0)], SimConstantsScript.ActionType.SLIDE_TACKLE))
+	var res_gk_sl: CoreSimScript.TurnResult = CoreSimScript.simulate_turn(s_gk_sl, ord_sl_l, ord_sl_r, false)
+	assert_true(not res_gk_sl.has_event("gk_dive"), "Sliding GK does not launch a reactive dive")
+
+	# 5. Goal probability algorithm ordering invariants
+	var s_prob: MatchStateScript = _make_match()
+	clear_defenders.call(s_prob)
+	var att: PlayerStateScript = s_prob.get_player(1)
+	var def_gk: PlayerStateScript = s_prob.get_player(6)
+	att.position = Vector2(16.0, 6.0)
+	att.fin = 14
+	att.pot = 10
+	def_gk.position = Vector2(21.5, 6.0)
+	def_gk.alc = 12
+	def_gk.mov = 8
+	def_gk.fir = 12
+
+	var p_corner: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, att.position, Vector2(22.5, 8.3))
+	var p_center: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, att.position, Vector2(22.5, 6.0))
+	assert_true(float(p_corner["goal_chance"]) > float(p_center["goal_chance"]), "Corner shot has higher goal chance than center at GK")
+
+	var p_close: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(19.0, 6.0), Vector2(22.5, 8.3))
+	var p_long: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(10.0, 6.0), Vector2(22.5, 8.3))
+	assert_true(float(p_close["goal_chance"]) > float(p_long["goal_chance"]), "Close shot has higher goal chance than long shot")
+
+	att.fin = 18
+	att.pot = 18
+	var p_high_stats: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(16.0, 6.0), Vector2(22.5, 8.3))
+	att.fin = 4
+	att.pot = 4
+	var p_low_stats: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(16.0, 6.0), Vector2(22.5, 8.3))
+	assert_true(float(p_high_stats["goal_chance"]) > float(p_low_stats["goal_chance"]), "Higher FIN/POT yields higher goal chance")
+
+	att.fin = 14
+	att.pot = 10
+	s_prob.get_player(7).position = Vector2(17.5, 6.0) # directly in Block Shadow
+	var p_blocked_straight: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(16.0, 6.0), Vector2(22.5, 6.0))
+	var p_blocked_cav: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(16.0, 6.0), Vector2(22.5, 6.0), "cavadinha")
+	assert_true(float(p_blocked_straight["block_pass_prob"]) < 1.0, "Defender in Block Shadow reduces block_pass_prob")
+	assert_approx(float(p_blocked_cav["block_pass_prob"]), 1.0, "Cavadinha ignores Block Shadow outside Goal Area")
+
+	# Fura-Luva -> gk_beat_prob == 1.0
+	att.fin = 20
+	def_gk.fir = 8
+	var p_pierce: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(19.0, 6.0), Vector2(22.5, 6.0))
+	assert_approx(float(p_pierce["gk_beat_prob"]), 1.0, "Fura-Luva yields gk_beat_prob == 1.0")
+
+	# GK outside Penalty Area -> gk_beat_prob == 1.0
+	att.fin = 10
+	def_gk.fir = 20
+	def_gk.position = Vector2(14.0, 6.0)
+	var p_open_goal: Dictionary = MatchRulesScript.estimate_shot_goal_probability(s_prob, att, Vector2(18.0, 6.0), Vector2(22.5, 6.0))
+	assert_approx(float(p_open_goal["gk_beat_prob"]), 1.0, "GK outside Penalty Area yields gk_beat_prob == 1.0")

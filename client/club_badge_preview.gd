@@ -4,6 +4,8 @@ extends Control
 ## Lightweight 2D badge & uniform preview compatible with Compatibility (WebGL) renderer
 ## (GDD v1.7 Section 6.1).
 
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+
 var primary_color: Color = Color(0.15, 0.45, 0.90, 1.0)
 var secondary_color: Color = Color(0.95, 0.95, 0.95, 1.0)
 var badge_id: String = "shield_classic"
@@ -29,8 +31,8 @@ func configure(
 
 func _draw() -> void:
 	var panel_rect: Rect2 = Rect2(Vector2.ZERO, size)
-	draw_rect(panel_rect, Color(0.10, 0.12, 0.16, 0.85), true)
-	draw_rect(panel_rect, Color(0.28, 0.34, 0.44, 0.9), false, 1.5)
+	draw_rect(panel_rect, Color(FuticBrandScript.NIGHT_TURF, 0.95), true)
+	draw_rect(panel_rect, FuticBrandScript.BRONZE, false, 1.5)
 
 	var badge_center: Vector2 = Vector2(36.0, size.y * 0.5)
 	_draw_badge(badge_center, 22.0)

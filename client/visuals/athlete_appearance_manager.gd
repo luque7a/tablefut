@@ -4,7 +4,7 @@ extends Node
 ## Modular appearance manager for AthleteMiniature:
 ##  - 2-tone matte cel-shaded uniform with 0-99 front/back jersey numbers
 ##  - Blocky hair with 2-color vertical gradient
-##  - Flat 2D Mii/Wii-Sports facial atlas with instant expression sync
+##  - Flat 2D stylized facial atlas with instant expression sync
 ##  - Asymmetric socks, knee pads, wristbands, sleeves, and GK mitten gloves
 ##  - Free transform sockets for head & face accessories (procedural or .glb overrides)
 
@@ -12,9 +12,12 @@ const CelMatteShader: Shader = preload("res://client/shaders/cel_matte_2tone.gds
 const CelHairShader: Shader = preload("res://client/shaders/cel_hair_gradient.gdshader")
 const CelFaceShader: Shader = preload("res://client/shaders/cel_face_atlas.gdshader")
 const CelUniformShader: Shader = preload("res://client/shaders/cel_uniform.gdshader")
+const CelOutlineShader: Shader = preload("res://client/shaders/cel_outline.gdshader")
 const AthleteAppearanceScript: GDScript = preload("res://client/visuals/athlete_appearance.gd")
 const AthleteMeshFactoryScript: GDScript = preload("res://client/visuals/athlete_mesh_factory.gd")
 const AthleteAtlasGeneratorScript: GDScript = preload("res://client/visuals/athlete_atlas_generator.gd")
+const AtletaModularScript: GDScript = preload("res://client/modular/AtletaModular.gd")
+const HEAD_SOCKET_BASE_POS: Vector3 = Vector3(0.0, 0.195, 0.0)
 
 enum FaceExpression {
 	NEUTRAL = 0,
@@ -30,6 +33,7 @@ static var custom_head_accessory_scenes: Dictionary = {}  # acc_id -> PackedScen
 static var custom_face_accessory_scenes: Dictionary = {}  # acc_id -> PackedScene
 
 var _rig_root: Node3D = null
+var _modular_visual: AtletaModularScript = null
 var _is_goalkeeper: bool = false
 var _slot_index: int = 0
 var _club_primary: Color = Color(0.14, 0.48, 0.92, 1.0)
@@ -60,6 +64,7 @@ var _mat_boot: ShaderMaterial = null
 var _mat_head_acc: ShaderMaterial = null
 var _mat_face_frame: ShaderMaterial = null
 var _mat_face_lens: ShaderMaterial = null
+var _outline_mat: ShaderMaterial = null
 
 
 func bind_rig(rig_root: Node3D, is_gk: bool, slot_idx: int = 0) -> void:
@@ -72,6 +77,14 @@ func bind_rig(rig_root: Node3D, is_gk: bool, slot_idx: int = 0) -> void:
 	if _appearance.is_empty():
 		_appearance = AthleteAppearanceScript.resolve_appearance(_raw_appearance, _slot_index, _is_goalkeeper)
 	_sync_all_visuals()
+
+
+func bind_modular_visual(mv: AtletaModularScript) -> void:
+	_modular_visual = mv
+	if _modular_visual != null:
+		_modular_visual.set_expression(_legacy_expr_to_modular(_current_expression))
+		if _rig_root != null and not _appearance.is_empty():
+			_modular_visual.apply_legacy_appearance_dict(_appearance, _club_primary, _club_secondary, _uniform_pattern, _is_goalkeeper)
 
 
 func apply_club_kit(primary: Color, secondary: Color, pattern: String) -> void:
@@ -96,6 +109,20 @@ func set_expression(expr: int) -> void:
 	_current_expression = clamped
 	if _mat_face != null:
 		_mat_face.set_shader_parameter("expression_id", _current_expression)
+	if _modular_visual != null:
+		_modular_visual.set_expression(_legacy_expr_to_modular(_current_expression))
+
+
+func _legacy_expr_to_modular(expr: int) -> String:
+	match expr:
+		FaceExpression.FOCUSED_WINDUP:
+			return "focused"
+		FaceExpression.SLIDE_TACKLE, FaceExpression.GK_SAVE:
+			return "effort"
+		FaceExpression.GOAL_CELEBRATE:
+			return "celebrate"
+		_:
+			return "neutral"
 
 
 func get_expression() -> int:
@@ -150,6 +177,8 @@ static func uniform_pattern_to_int(pattern_name: String) -> int:
 func _ensure_materials() -> void:
 	if _mat_jersey != null:
 		return
+	_outline_mat = ShaderMaterial.new()
+	_outline_mat.shader = CelOutlineShader
 	_mat_jersey = _make_shader_mat(CelUniformShader)
 	_mat_jersey.set_shader_parameter("digits_atlas", AthleteAtlasGeneratorScript.get_digits_atlas())
 	_mat_face = _make_shader_mat(CelFaceShader)
@@ -174,6 +203,8 @@ func _ensure_materials() -> void:
 func _make_shader_mat(sh: Shader) -> ShaderMaterial:
 	var sm: ShaderMaterial = ShaderMaterial.new()
 	sm.shader = sh
+	if _outline_mat != null:
+		sm.next_pass = _outline_mat
 	return sm
 
 
@@ -343,6 +374,9 @@ func _sync_all_visuals() -> void:
 		)
 	_apply_socket_transform(face_socket, "face_acc")
 
+	if _modular_visual != null:
+		_modular_visual.apply_legacy_appearance_dict(_appearance, _club_primary, _club_secondary, _uniform_pattern, _is_goalkeeper)
+
 
 func _rebuild_socket(
 	rel_path: String,
@@ -371,7 +405,7 @@ func _rebuild_socket(
 func _apply_socket_transform(socket: Node3D, prefix: String) -> void:
 	if socket == null:
 		return
-	socket.position = _appearance.get("%s_offset" % prefix, Vector3.ZERO) as Vector3
+	socket.position = HEAD_SOCKET_BASE_POS + (_appearance.get("%s_offset" % prefix, Vector3.ZERO) as Vector3)
 	socket.rotation_degrees = _appearance.get("%s_rot_deg" % prefix, Vector3.ZERO) as Vector3
 	socket.scale = _appearance.get("%s_scale" % prefix, Vector3.ONE) as Vector3
 

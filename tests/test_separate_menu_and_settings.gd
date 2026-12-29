@@ -1,5 +1,6 @@
 extends "res://tests/base_test.gd"
 
+const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const GameSettingsScript: GDScript = preload("res://client/game_settings.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
 const TacticalAudioScript: GDScript = preload("res://client/tactical_audio.gd")
@@ -337,12 +338,75 @@ func test_customization_menu_spacious_layout_prominent_controls_and_no_right_ove
 		var min_sz: Vector2 = menu.get_combined_minimum_size()
 		assert_true(min_sz.x <= 1240.0, "CustomizationMenu tab %d min width <= 1240px (got %.1f)" % [tab_idx, min_sz.x])
 
+	# Verify MainMenu unifies Multiplayer into a single button
+	var MainMenuScript: GDScript = preload("res://client/main_menu.gd")
+	var mm: Control = MainMenuScript.new() as Control
+	mm.call("build_ui")
+	assert_true(mm.find_child("MultiplayerButton", true, false) != null, "MainMenu has unified MultiplayerButton")
+	assert_true(mm.find_child("TeamCoopButton", true, false) == null, "MainMenu no longer duplicates TeamCoopButton")
+	mm.free()
+
+	# Verify LocalMatchHost.poll() resolves BOT_MATCH immediately on player clock expiry
+	var LocalMatchHostScript: GDScript = preload("res://server/local_match_host.gd")
+	var MatchRoomScript: GDScript = preload("res://server/match_room.gd")
+	var ServerProtocolScript: GDScript = preload("res://server/protocol.gd")
+	var PresetValidatorScript: GDScript = preload("res://core_sim/preset_validator.gd")
+	var bot_cfg: RefCounted = MatchRoomScript.RoomConfig.new() as RefCounted
+	bot_cfg.set("clocks_enabled", true)
+	bot_cfg.set("afk_enabled", false)
+	bot_cfg.set("turn_time_seconds", 50.0)
+	bot_cfg.set("bank_time_seconds", 120.0)
+	var lmh: RefCounted = LocalMatchHostScript.new() as RefCounted
+	var preset_src: Control = cust_script.new() as Control
+	preset_src.call("build_ui")
+	var raw_lp: Resource = preset_src.call("get_active_preset") as Resource
+	var lp: Resource = raw_lp.call("duplicate_preset") as Resource
+	preset_src.free()
+	var setup_res: Dictionary = lmh.call("setup_bot_match", lp, null, bot_cfg, BotBaseScript.PROFILE_DEFENSIVE_COUNTER) as Dictionary
+	assert_true(bool(setup_res.get("ok", false)), "BOT_MATCH setup succeeds")
+	lmh.call("pop_messages", SimConstantsScript.TeamSide.LEFT)
+	lmh.call("pop_messages", SimConstantsScript.TeamSide.RIGHT)
+	lmh.call("poll", 170.5)
+	var lmh_msgs: Array = lmh.call("pop_messages", SimConstantsScript.TeamSide.LEFT) as Array
+	var got_resolved: bool = false
+	for msg_var: Variant in lmh_msgs:
+		var msg: Dictionary = msg_var as Dictionary
+		if str(msg.get("type", "")) == ServerProtocolScript.MSG_TURN_RESOLVED:
+			got_resolved = true
+			break
+	assert_true(got_resolved, "BOT_MATCH resolves turn immediately when player clock expires")
+
+	# Verify prominent Budget Card, progress bar, remaining readout, and ResetBudgetButton
+	var budget_card: Control = menu.find_child("BudgetCard", true, false) as Control
+	var budget_bar: ProgressBar = menu.find_child("SalaryCapBar", true, false) as ProgressBar
+	var budget_rem: Label = menu.find_child("SalaryCapRemainingLabel", true, false) as Label
+	var reset_budget_btn: Button = menu.find_child("ResetBudgetButton", true, false) as Button
+	assert_true(budget_card != null and budget_card.visible, "BudgetCard is visible")
+	assert_true(budget_bar != null and budget_bar.max_value == 310.0, "SalaryCapBar spans 310 pts cap")
+	assert_true(budget_rem != null and not budget_rem.text.is_empty(), "SalaryCapRemainingLabel shows remaining readout")
+	assert_true(reset_budget_btn != null and reset_budget_btn.visible, "ResetBudgetButton is visible")
+
+	var active_p: Resource = menu.call("get_active_preset") as Resource
+	var club_before: String = str(active_p.get("club_name"))
+	var players_arr: Array = active_p.get("players") as Array
+	var p1_name_before: String = str((players_arr[1] as Resource).get("player_name"))
+	assert_true(bool(menu.call("reset_all_budget")), "reset_all_budget() succeeds")
+	var after_p: Resource = menu.call("get_active_preset") as Resource
+	var val_after: RefCounted = PresetValidatorScript.call("validate_preset", after_p, false) as RefCounted
+	assert_eq(int(val_after.get("total_cost")), 0, "Total budget reset to 0")
+	assert_eq(str(after_p.get("club_name")), club_before, "Club name preserved on budget reset")
+	assert_eq(str(((after_p.get("players") as Array)[1] as Resource).get("player_name")), p1_name_before, "Player name preserved on budget reset")
+
 	# Verify tab 0 shows side-by-side Attributes & Skills cards with prominent buttons
 	menu.set_center_tab(0)
 	var attrs_box: Control = menu.find_child("AttrsTabBox", true, false) as Control
 	var split: HBoxContainer = menu.find_child("AttrsSkillsSplit", true, false) as HBoxContainer
 	assert_true(attrs_box != null and attrs_box.visible, "AttrsTabBox visible on tab 0")
 	assert_true(split != null and split.get_child_count() == 2, "Attributes and Skills displayed side-by-side")
+
+	for ak: String in ["mov", "pas", "pot", "fin", "dri", "def", "fis"]:
+		var desc_lbl: Label = menu.find_child("AttrDesc_%s" % ak, true, false) as Label
+		assert_true(desc_lbl != null and not desc_lbl.text.is_empty(), "AttrDesc_%s displays attribute explanation" % ak)
 
 	var minus_btn: Button = menu.find_child("AttrMinus_mov", true, false) as Button
 	var plus_btn: Button = menu.find_child("AttrPlus_mov", true, false) as Button
@@ -389,3 +453,68 @@ func test_fullscreen_default_and_toggle_shortcut() -> void:
 	gs.set_video_setting("window_mode", 0, false)
 	gs.reset_video_defaults(false)
 	assert_eq(gs.window_mode, 1, "reset_video_defaults restores fullscreen (1)")
+
+
+func test_skill_descriptions_slide_parallax_and_cooldowns_peek_ui() -> void:
+	# 1. All 21 skills in SKILL_CATALOG have non-empty descriptions
+	assert_eq(SimConstantsScript.SKILL_CATALOG.size(), 21, "SKILL_CATALOG has 21 skills")
+	for sid_var: Variant in SimConstantsScript.SKILL_CATALOG.keys():
+		var sid: String = str(sid_var)
+		var desc: String = SimConstantsScript.get_skill_description(sid)
+		assert_true(not desc.strip_edges().is_empty(), "Skill '%s' has non-empty description" % sid)
+
+	# 2. CustomizationMenu renders SkillDesc_* cards while respecting 1280px layout bounds
+	var cust_script: GDScript = preload("res://client/customization_menu.gd")
+	var menu = cust_script.new()
+	menu.build_ui()
+	menu.refresh_all()
+	menu.set_center_tab(0)
+	var desc_lbl: Label = menu.find_child("SkillDesc_voleio", true, false) as Label
+	assert_true(desc_lbl != null and not desc_lbl.text.is_empty(), "SkillDesc_voleio rendered inside skill card")
+	assert_true(menu.get_combined_minimum_size().x <= 1240.0, "CustomizationMenu with skill descriptions fits within 1240px (got %.1f)" % menu.get_combined_minimum_size().x)
+	menu.free()
+
+	# 3. GreyboxMatch CooldownsPeekPanel + styled skill/slide cooldown buttons within 1280x720 bounds
+	var packed: PackedScene = ResourceLoader.load("res://client/greybox_match.tscn") as PackedScene
+	var inst: GreyboxMatchScript = packed.instantiate() as GreyboxMatchScript
+	inst._build_nodes()
+	inst._start_local_sandbox_match()
+	var st = inst.get_active_match_state()
+	var p1 = st.get_player(1)
+	p1.equipped_skills = ["voleio", "corte_seco"]
+	p1.mark_skill_used("voleio", st.turn_number)
+	p1.mark_slide_tackle_used(st.turn_number)
+
+	inst.input_controller.select_player(1)
+	inst._refresh_views_and_labels()
+
+	var slide_btn: Button = inst.find_child("SlideTackleButton", true, false) as Button
+	assert_true(slide_btn != null and slide_btn.disabled and slide_btn.text.contains("CD"), "SlideTackleButton shows cooldown when on CD")
+	var sk_btn0: Button = inst.find_child("SkillActionButton0", true, false) as Button
+	assert_true(sk_btn0 != null and sk_btn0.disabled and sk_btn0.text.contains("CD"), "SkillActionButton0 shows cooldown when on CD")
+	assert_true(not sk_btn0.tooltip_text.is_empty(), "SkillActionButton0 has skill description tooltip")
+
+	var action_bar: PanelContainer = inst.find_child("ActionBarPanel", true, false) as PanelContainer
+	assert_true(action_bar != null and action_bar.get_combined_minimum_size().x <= 1252.0, "Styled ActionBarPanel fits inside 1280px")
+
+	# Activate Space peek and verify CooldownsPeekPanel populates cleanly
+	inst.tactical_overlays.set_space_peek(true)
+	var cd_panel: PanelContainer = inst.find_child("CooldownsPeekPanel", true, false) as PanelContainer
+	assert_true(cd_panel != null and cd_panel.visible, "CooldownsPeekPanel visible on Space peek")
+	var cols: HBoxContainer = cd_panel.find_child("CooldownsPeekColumns", true, false) as HBoxContainer
+	assert_true(cols != null and cols.get_child_count() == 2, "CooldownsPeekPanel displays 2 team columns")
+
+	# Slide tackle click prioritizes picked_opp_override position over offset ground hit
+	var p2 = st.get_player(2)
+	var opp7 = st.get_player(7)
+	p2.position = Vector2(10.0, 6.0)
+	opp7.position = Vector2(11.0, 7.0)
+	inst.input_controller.select_player(2)
+	inst.input_controller.set_slide_tackle_armed(true)
+	# Pass a ground hit shifted by perspective parallax (11.6, 5.2), but picked_opp_override = opp7 at (11, 7)
+	inst.input_controller.handle_primary_click(Vector2(11.6, 5.2), null, opp7)
+	var p2_ord = inst.input_controller.current_orders.get_phase1(2)
+	assert_true(p2_ord != null and p2_ord.is_slide_tackle(), "Slide tackle order committed using picked opponent")
+	assert_eq(p2_ord.waypoints[0], Vector2(11.0, 7.0), "Slide tackle snapped to opp7 exact cell (11,7) instead of parallax point")
+
+	inst.free()

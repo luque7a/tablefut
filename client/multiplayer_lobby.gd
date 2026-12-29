@@ -8,6 +8,7 @@ extends Control
 
 signal close_requested()
 signal open_customizer_requested()
+signal team_coop_mode_requested()
 signal host_room_requested(options: Dictionary)
 signal join_room_requested(ws_url: String, room_code: String)
 signal lock_preset_requested(preset: TeamPresetScript)
@@ -20,6 +21,8 @@ const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const TeamPresetScript: GDScript = preload("res://core_sim/team_preset.gd")
 const PresetValidatorScript: GDScript = preload("res://core_sim/preset_validator.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+const FuticLogoControlScript: GDScript = preload("res://client/visuals/futic_logo_control.gd")
 
 var _ui_built: bool = false
 var _in_waiting_room: bool = false
@@ -29,7 +32,10 @@ var _presets_cache: Array[TeamPresetScript] = []
 var _nickname_edit: LineEdit = null
 var _status_label: Label = null
 
-# Entry tabs container (Create / Join)
+# Mode branching hub + Entry tabs container (Create / Join)
+var _mode_hub_box: VBoxContainer = null
+var _branch_1v1_btn: Button = null
+var _branch_coop_btn: Button = null
 var _entry_box: VBoxContainer = null
 var _tab_create_btn: Button = null
 var _tab_join_btn: Button = null
@@ -92,10 +98,11 @@ func build_ui() -> void:
 	offset_right = 0.0
 	offset_bottom = 0.0
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = FuticBrandScript.get_theme()
 
 	var backdrop: ColorRect = ColorRect.new()
 	backdrop.name = "LobbyBackdrop"
-	backdrop.color = Color(0.04, 0.07, 0.11, 0.84)
+	backdrop.color = Color(FuticBrandScript.NIGHT_TURF, 0.88)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -108,15 +115,7 @@ func build_ui() -> void:
 	var card: PanelContainer = PanelContainer.new()
 	card.name = "LobbyCard"
 	card.custom_minimum_size = Vector2(650.0, 0.0)
-	var card_style: StyleBoxFlat = StyleBoxFlat.new()
-	card_style.bg_color = Color(0.08, 0.12, 0.18, 0.97)
-	card_style.border_color = Color(0.24, 0.62, 1.0, 0.92)
-	card_style.set_border_width_all(2)
-	card_style.set_corner_radius_all(12)
-	card_style.content_margin_left = 22
-	card_style.content_margin_right = 22
-	card_style.content_margin_top = 16
-	card_style.content_margin_bottom = 16
+	var card_style: StyleBoxFlat = FuticBrandScript.make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 2, 3, 22, 16)
 	card.add_theme_stylebox_override("panel", card_style)
 	center.add_child(card)
 
@@ -129,11 +128,20 @@ func build_ui() -> void:
 	header_row.add_theme_constant_override("separation", 8)
 	root_vbox.add_child(header_row)
 
+	var logo: FuticLogoControlScript = FuticLogoControlScript.new(
+		FuticLogoControlScript.Mode.SYMBOL,
+		FuticBrandScript.CHALK,
+		FuticBrandScript.GOLD
+	)
+	logo.custom_minimum_size = Vector2(40.0, 28.0)
+	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header_row.add_child(logo)
+
 	var title_lbl: Label = Label.new()
-	title_lbl.text = "MULTIPLAYER ONLINE — SALAS PRIVADAS"
+	title_lbl.text = "FUTIC — SALAS PRIVADAS"
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.add_theme_font_size_override("font_size", 19)
-	title_lbl.modulate = Color(0.95, 0.98, 1.0, 1.0)
+	title_lbl.modulate = FuticBrandScript.CHALK
 	header_row.add_child(title_lbl)
 
 	var back_btn: Button = Button.new()
@@ -172,11 +180,23 @@ func build_ui() -> void:
 
 	root_vbox.add_child(HSeparator.new())
 
+	# Mode Branching Hub (Unified Multiplayer entry -> 1v1 or Team Co-op)
+	_build_mode_hub(root_vbox)
+
 	# Entry Box (Create / Join)
 	_entry_box = VBoxContainer.new()
 	_entry_box.name = "LobbyEntryBox"
 	_entry_box.add_theme_constant_override("separation", 10)
 	root_vbox.add_child(_entry_box)
+
+	var back_hub_row: HBoxContainer = HBoxContainer.new()
+	_entry_box.add_child(back_hub_row)
+	var back_hub_btn: Button = Button.new()
+	back_hub_btn.name = "BackToModeHubButton"
+	back_hub_btn.text = "← Trocar Modo (1v1 / Equipes)"
+	back_hub_btn.focus_mode = Control.FOCUS_NONE
+	back_hub_btn.pressed.connect(func() -> void: show_mode_hub())
+	back_hub_row.add_child(back_hub_btn)
 
 	var tabs_row: HBoxContainer = HBoxContainer.new()
 	tabs_row.add_theme_constant_override("separation", 8)
@@ -212,12 +232,45 @@ func build_ui() -> void:
 	_status_label.modulate = Color(0.84, 0.90, 0.98, 1.0)
 	_status_label.text = ""
 	root_vbox.add_child(_status_label)
+	root_vbox.add_child(FuticBrandScript.create_scarf_bar(3.0))
 
 	if OS.has_feature("web"):
 		select_entry_tab("join")
 	else:
 		select_entry_tab("create")
-	show_entry_view()
+	show_mode_hub()
+
+
+func _build_mode_hub(parent: VBoxContainer) -> void:
+	_mode_hub_box = VBoxContainer.new()
+	_mode_hub_box.name = "MultiplayerModeHub"
+	_mode_hub_box.add_theme_constant_override("separation", 12)
+	parent.add_child(_mode_hub_box)
+
+	var hub_sub: Label = Label.new()
+	hub_sub.text = "Escolha o modo Multiplayer Online:"
+	hub_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hub_sub.modulate = FuticBrandScript.GOLD
+	hub_sub.add_theme_font_size_override("font_size", 15)
+	_mode_hub_box.add_child(hub_sub)
+
+	_branch_1v1_btn = Button.new()
+	_branch_1v1_btn.name = "Branch1v1Button"
+	_branch_1v1_btn.text = "⚔️ 1v1 — Sala Privada\nDuelo tático 1x1 • Criar sala ou entrar com convite"
+	_branch_1v1_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	_branch_1v1_btn.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_primary_cta(_branch_1v1_btn, 15, 10)
+	_branch_1v1_btn.pressed.connect(func() -> void: show_entry_view())
+	_mode_hub_box.add_child(_branch_1v1_btn)
+
+	_branch_coop_btn = Button.new()
+	_branch_coop_btn.name = "BranchTeamCoopButton"
+	_branch_coop_btn.text = "👥 Equipes Co-op (2v2 / 3v3 / 6v6)\nDivida os 6 atletas do time entre amigos"
+	_branch_coop_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	_branch_coop_btn.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_field_button(_branch_coop_btn, 15, 10)
+	_branch_coop_btn.pressed.connect(func() -> void: team_coop_mode_requested.emit())
+	_mode_hub_box.add_child(_branch_coop_btn)
 
 
 func _build_create_panel() -> void:
@@ -241,9 +294,10 @@ func _build_create_panel() -> void:
 	_net_mode_option = OptionButton.new()
 	_net_mode_option.name = "NetworkModeOption"
 	_net_mode_option.focus_mode = Control.FOCUS_NONE
-	_net_mode_option.add_item("Internet sem Port Forwarding (Túnel WSS cloudflared)", 0)
+	_net_mode_option.add_item("Internet sem Port Forwarding (Túnel WSS automático)", 0)
 	_net_mode_option.add_item("LAN / Localhost (Rede Local ou 2 janelas no PC)", 1)
 	_net_mode_option.add_item("Servidor Dedicado Externo (wss://...)", 2)
+	_net_mode_option.add_item("VPN Direta (Radmin VPN / Tailscale / Hamachi)", 3)
 	_net_mode_option.select(2 if OS.has_feature("web") else 0)
 	_net_mode_option.item_selected.connect(func(_idx: int) -> void: _refresh_network_mode_ui())
 	_create_panel.add_child(_net_mode_option)
@@ -307,9 +361,9 @@ func _build_create_panel() -> void:
 	_clock_option.name = "ClockPresetOption"
 	_clock_option.focus_mode = Control.FOCUS_NONE
 	_clock_option.add_item("Sem Relógio (Livre)", 0)
-	_clock_option.add_item("Ranqueado (25s + 60s banco)", 1)
-	_clock_option.add_item("Relaxado (45s + 60s banco)", 2)
-	_clock_option.add_item("Rápido (15s + 30s banco)", 3)
+	_clock_option.add_item("Ranqueado (50s + 120s banco)", 1)
+	_clock_option.add_item("Relaxado (90s + 120s banco)", 2)
+	_clock_option.add_item("Rápido (30s + 60s banco)", 3)
 	_clock_option.select(1)
 	rules_grid.add_child(_clock_option)
 
@@ -332,7 +386,7 @@ func _build_create_panel() -> void:
 	_create_btn.text = "Criar Sala Privada"
 	_create_btn.custom_minimum_size = Vector2(0.0, 40.0)
 	_create_btn.focus_mode = Control.FOCUS_NONE
-	_create_btn.modulate = Color(0.72, 1.0, 0.78, 1.0)
+	FuticBrandScript.apply_primary_cta(_create_btn, 16, 6)
 	_create_btn.pressed.connect(_on_create_pressed)
 	_create_panel.add_child(_create_btn)
 
@@ -391,7 +445,7 @@ func _build_join_panel() -> void:
 	_join_btn.text = "Entrar na Sala"
 	_join_btn.custom_minimum_size = Vector2(0.0, 40.0)
 	_join_btn.focus_mode = Control.FOCUS_NONE
-	_join_btn.modulate = Color(0.68, 0.90, 1.0, 1.0)
+	FuticBrandScript.apply_primary_cta(_join_btn, 16, 6)
 	_join_btn.pressed.connect(_on_join_pressed)
 	_join_panel.add_child(_join_btn)
 
@@ -431,23 +485,18 @@ func _build_waiting_room(parent: VBoxContainer) -> void:
 	_room_code_label = Label.new()
 	_room_code_label.name = "WaitingRoomCodeLabel"
 	_room_code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_room_code_label.modulate = Color(0.98, 0.86, 0.42, 1.0)
+	_room_code_label.modulate = FuticBrandScript.GOLD
 	_room_code_label.text = "SALA: ------"
 	_waiting_box.add_child(_room_code_label)
 
 	_rules_summary_label = Label.new()
 	_rules_summary_label.name = "WaitingRulesSummaryLabel"
 	_rules_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rules_summary_label.modulate = Color(0.76, 0.86, 0.96, 1.0)
+	_rules_summary_label.modulate = FuticBrandScript.PARCHMENT
 	_waiting_box.add_child(_rules_summary_label)
 
 	var slots_panel: PanelContainer = PanelContainer.new()
-	var s_style: StyleBoxFlat = StyleBoxFlat.new()
-	s_style.bg_color = Color(0.05, 0.08, 0.13, 0.92)
-	s_style.border_color = Color(0.24, 0.36, 0.50, 0.90)
-	s_style.set_border_width_all(1)
-	s_style.set_corner_radius_all(8)
-	s_style.set_content_margin_all(10)
+	var s_style: StyleBoxFlat = FuticBrandScript.make_panel_style(Color(FuticBrandScript.NIGHT_TURF_CARD, 0.96), FuticBrandScript.BRONZE, 1, 3, 10, 10)
 	slots_panel.add_theme_stylebox_override("panel", s_style)
 	_waiting_box.add_child(slots_panel)
 
@@ -496,7 +545,7 @@ func _build_waiting_room(parent: VBoxContainer) -> void:
 	_lock_preset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lock_preset_btn.custom_minimum_size = Vector2(0.0, 38.0)
 	_lock_preset_btn.focus_mode = Control.FOCUS_NONE
-	_lock_preset_btn.modulate = Color(0.72, 1.0, 0.78, 1.0)
+	FuticBrandScript.apply_primary_cta(_lock_preset_btn, 16, 6)
 	_lock_preset_btn.pressed.connect(_on_lock_preset_pressed)
 	act_row.add_child(_lock_preset_btn)
 
@@ -505,6 +554,7 @@ func _build_waiting_room(parent: VBoxContainer) -> void:
 	_leave_room_btn.text = "Sair da Sala"
 	_leave_room_btn.custom_minimum_size = Vector2(128.0, 38.0)
 	_leave_room_btn.focus_mode = Control.FOCUS_NONE
+	FuticBrandScript.apply_alert_button(_leave_room_btn, 12, 6)
 	_leave_room_btn.pressed.connect(func() -> void: leave_room_requested.emit())
 	act_row.add_child(_leave_room_btn)
 
@@ -547,13 +597,27 @@ func select_entry_tab(tab_name: String) -> void:
 	var is_join: bool = (tab_name == "join")
 	_create_panel.visible = not is_join
 	_join_panel.visible = is_join
-	_tab_create_btn.modulate = Color(0.68, 0.72, 0.78, 1.0) if is_join else Color(0.72, 1.0, 0.78, 1.0)
-	_tab_join_btn.modulate = Color(0.68, 0.90, 1.0, 1.0) if is_join else Color(0.68, 0.72, 0.78, 1.0)
+	_tab_create_btn.modulate = FuticBrandScript.PARCHMENT if is_join else FuticBrandScript.GOLD
+	_tab_join_btn.modulate = FuticBrandScript.GOLD if is_join else FuticBrandScript.PARCHMENT
+
+
+func show_mode_hub() -> void:
+	build_ui()
+	_in_waiting_room = false
+	if _mode_hub_box != null:
+		_mode_hub_box.visible = true
+	_entry_box.visible = false
+	_waiting_box.visible = false
+	_create_btn.disabled = false
+	_join_btn.disabled = false
+	set_status("", false)
 
 
 func show_entry_view() -> void:
 	build_ui()
 	_in_waiting_room = false
+	if _mode_hub_box != null:
+		_mode_hub_box.visible = false
 	_entry_box.visible = true
 	_waiting_box.visible = false
 	_create_btn.disabled = false
@@ -564,6 +628,8 @@ func show_waiting_room(is_host: bool, room_code: String, invite_text: String) ->
 	build_ui()
 	_in_waiting_room = true
 	_is_host = is_host
+	if _mode_hub_box != null:
+		_mode_hub_box.visible = false
 	_entry_box.visible = false
 	_waiting_box.visible = true
 	_room_code_label.text = "CÓDIGO DA SALA: %s" % room_code.to_upper()
@@ -597,7 +663,7 @@ func update_waiting_room_state(payload: Dictionary, self_locked: bool) -> void:
 
 	var tph: int = int(cfg.get("turns_per_half", 15))
 	var clk_on: bool = bool(cfg.get("clocks_enabled", true))
-	var clk_txt: String = "Sem Relógio" if not clk_on else "%ds + %ds banco" % [int(cfg.get("turn_time_seconds", 25)), int(cfg.get("bank_time_seconds", 60))]
+	var clk_txt: String = "Sem Relógio" if not clk_on else "%ds + %ds banco" % [int(cfg.get("turn_time_seconds", 50)), int(cfg.get("bank_time_seconds", 120))]
 	var tb_txt: String = _tiebreaker_label(str(cfg.get("tiebreaker_mode", "ranked")))
 	_rules_summary_label.text = "%d turnos/tempo  •  %s  •  %s" % [tph, clk_txt, tb_txt]
 
@@ -613,6 +679,7 @@ func set_invite_text(invite_text: String) -> void:
 
 func prefill_invite(raw_invite: String) -> void:
 	build_ui()
+	show_entry_view()
 	select_entry_tab("join")
 	if _invite_input_edit != null:
 		_invite_input_edit.text = raw_invite.strip_edges()
@@ -626,11 +693,11 @@ func set_cloudflared_status(found: bool, source_desc: String = "") -> void:
 		_cf_download_btn.visible = false
 		return
 	if found:
-		_cf_status_label.text = "cloudflared: Pronto ✓ (%s)" % source_desc
+		_cf_status_label.text = "Túnel WSS: Pronto ✓ (%s)" % source_desc
 		_cf_status_label.modulate = Color(0.55, 1.0, 0.65, 1.0)
 		_cf_download_btn.visible = false
 	else:
-		_cf_status_label.text = "cloudflared: Não encontrado (necessário para túnel internet)"
+		_cf_status_label.text = "Túnel WSS: Ausente (baixe cloudflared ou use modo LAN)"
 		_cf_status_label.modulate = Color(1.0, 0.80, 0.38, 1.0)
 		_cf_download_btn.visible = true
 
@@ -669,14 +736,14 @@ func get_selected_rules() -> Dictionary:
 	var tph: int = _active_turn_choices[t_idx]
 	var clk_sel: int = _clock_option.selected
 	var clocks_enabled: bool = (clk_sel != 0)
-	var turn_sec: float = 25.0
-	var bank_sec: float = 60.0
+	var turn_sec: float = 50.0
+	var bank_sec: float = 120.0
 	if clk_sel == 2:
-		turn_sec = 45.0
-		bank_sec = 60.0
+		turn_sec = 90.0
+		bank_sec = 120.0
 	elif clk_sel == 3:
-		turn_sec = 15.0
-		bank_sec = 30.0
+		turn_sec = 30.0
+		bank_sec = 60.0
 	var tb_idx: int = clampi(_tiebreaker_option.selected, 0, _active_tb_choices.size() - 1)
 	return {
 		"turns_per_half": tph,

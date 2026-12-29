@@ -168,6 +168,20 @@ func bind_packet_timeline(
 		elif (
 			is_goalkeeper
 			and actor_id == player_id
+			and ev_type == "gk_dive"
+		):
+			var gk_pos_d: Vector2 = _sample_player_pos_at(frames, ev_t)
+			var dive_target_pos: Vector2 = ev.get("pos", gk_pos_d) as Vector2
+			var dive_side_val: float = _compute_gk_dive_side(gk_pos_d, dive_target_pos, frames, ev_t)
+			_add_interval(
+				AnimState.GK_DIVE,
+				ev_t + 0.04,
+				ev_t + 0.65,
+				dive_side_val
+			)
+		elif (
+			is_goalkeeper
+			and actor_id == player_id
 			and (
 				ev_type == "gk_clean_catch"
 				or ev_type == "gk_rebound"
@@ -272,6 +286,11 @@ func on_subtick_event(
 		_add_interval(AnimState.SLIDE_TACKLE, maxf(0.0, ev_t - 0.16), ev_t + SLIDE_TAIL_DURATION)
 	elif ev_type == "slide_tackle_dodged" and target_id == player_id:
 		_add_interval(AnimState.SLIDE_TACKLE, maxf(0.0, ev_t - 0.16), ev_t + SLIDE_TAIL_DURATION)
+	elif is_goalkeeper and actor_id == player_id and ev_type == "gk_dive":
+		var dive_tgt: Vector2 = ev.get("pos", gk_pos) as Vector2
+		var dive_diff: Vector2 = dive_tgt - gk_pos
+		var dive_sign: float = 1.0 if facing.cross(dive_diff) >= 0.0 else -1.0
+		_add_interval(AnimState.GK_DIVE, ev_t + 0.04, ev_t + 0.65, dive_sign)
 	elif (
 		is_goalkeeper
 		and actor_id == player_id

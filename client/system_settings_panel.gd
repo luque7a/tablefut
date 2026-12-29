@@ -12,6 +12,7 @@ signal close_requested()
 const GameSettingsScript: GDScript = preload("res://client/game_settings.gd")
 const TacticalAudioScript: GDScript = preload("res://client/tactical_audio.gd")
 const AudioSettingsPanelScript: GDScript = preload("res://client/audio_settings_panel.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
 
 var show_close_button: bool = false
 
@@ -72,6 +73,7 @@ func build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
+	theme = FuticBrandScript.get_theme()
 
 	var tabs_row: HBoxContainer = HBoxContainer.new()
 	tabs_row.name = "SystemSettingsSubTabsRow"
@@ -140,7 +142,7 @@ func _build_video_tab() -> void:
 	var title_lbl: Label = Label.new()
 	title_lbl.text = "Vídeo & Gráficos"
 	title_lbl.add_theme_font_size_override("font_size", 17)
-	title_lbl.modulate = Color(0.95, 0.88, 0.55, 1.0)
+	title_lbl.modulate = FuticBrandScript.GOLD
 	box.add_child(title_lbl)
 
 	var is_web: bool = OS.has_feature("web")
@@ -178,7 +180,7 @@ func _build_video_tab() -> void:
 		var web_note: Label = Label.new()
 		web_note.text = "Modo de tela e resolução são controlados pelo navegador na versão Web."
 		web_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		web_note.modulate = Color(0.75, 0.82, 0.90, 1.0)
+		web_note.modulate = FuticBrandScript.PARCHMENT
 		box.add_child(web_note)
 
 	var r_fps: HBoxContainer = _make_option_row(box, "Limite de FPS:")
@@ -313,7 +315,7 @@ func _build_controls_tab() -> void:
 	var title_lbl: Label = Label.new()
 	title_lbl.text = "Controles & Interface"
 	title_lbl.add_theme_font_size_override("font_size", 17)
-	title_lbl.modulate = Color(0.95, 0.88, 0.55, 1.0)
+	title_lbl.modulate = FuticBrandScript.GOLD
 	box.add_child(title_lbl)
 
 	var r_cam: HBoxContainer = _make_option_row(box, "Câmera Padrão da Partida:")
@@ -360,8 +362,8 @@ func _build_controls_tab() -> void:
 	var shortcuts_panel: PanelContainer = PanelContainer.new()
 	shortcuts_panel.name = "ShortcutsSummaryPanel"
 	var s_style: StyleBoxFlat = StyleBoxFlat.new()
-	s_style.bg_color = Color(0.05, 0.08, 0.13, 0.92)
-	s_style.border_color = Color(0.24, 0.36, 0.50, 0.85)
+	s_style.bg_color = Color(FuticBrandScript.NIGHT_TURF_CARD, 0.96)
+	s_style.border_color = FuticBrandScript.BRONZE
 	s_style.set_border_width_all(1)
 	s_style.set_corner_radius_all(8)
 	s_style.content_margin_left = 12
@@ -377,12 +379,12 @@ func _build_controls_tab() -> void:
 
 	var s_title: Label = Label.new()
 	s_title.text = "Atalhos de Teclado:"
-	s_title.modulate = Color(0.95, 0.85, 0.45, 1.0)
+	s_title.modulate = FuticBrandScript.GOLD
 	s_vbox.add_child(s_title)
 
 	var s_body: Label = Label.new()
 	s_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	s_body.modulate = Color(0.84, 0.90, 0.96, 1.0)
+	s_body.modulate = FuticBrandScript.CHALK
 	s_body.text = (
 		"Enter: Confirmar turno  |  Ctrl+Z: Desfazer  |  Esc: Menu de pausa / Cancelar modo\n"
 		+ "F: Alternar passe rasteiro/alto  |  R: Carrinho  |  Q / W / E: Skills do atleta\n"
@@ -457,8 +459,8 @@ func select_subtab(tab_name: String) -> void:
 	if _controls_scroll != null:
 		_controls_scroll.visible = (target == "controls")
 
-	var active_col: Color = Color(1.0, 0.90, 0.45, 1.0)
-	var inactive_col: Color = Color(0.72, 0.78, 0.86, 1.0)
+	var active_col: Color = FuticBrandScript.GOLD
+	var inactive_col: Color = FuticBrandScript.PARCHMENT
 	if _subtab_video_btn != null:
 		_subtab_video_btn.modulate = active_col if target == "video" else inactive_col
 	if _subtab_audio_btn != null:
@@ -593,7 +595,7 @@ func _make_slider_row(
 	var val_lbl: Label = Label.new()
 	val_lbl.custom_minimum_size = Vector2(52.0, 0.0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val_lbl.modulate = Color(0.84, 0.94, 1.0, 1.0)
+	val_lbl.modulate = FuticBrandScript.GOLD
 	top.add_child(val_lbl)
 
 	var slider: HSlider = HSlider.new()

@@ -13,6 +13,8 @@ const TacticalAudioScript: GDScript = preload("res://client/tactical_audio.gd")
 const PlayerProfileLocalScript: GDScript = preload("res://client/player_profile_local.gd")
 const SystemSettingsPanelScript: GDScript = preload("res://client/system_settings_panel.gd")
 const GameplaySettingsPanelScript: GDScript = preload("res://client/gameplay_settings_panel.gd")
+const FuticBrandScript: GDScript = preload("res://client/visuals/futic_brand.gd")
+const FuticLogoControlScript: GDScript = preload("res://client/visuals/futic_logo_control.gd")
 
 var _ui_built: bool = false
 var _active_tab: String = "pause"
@@ -54,10 +56,11 @@ func build_ui() -> void:
 	offset_right = 0.0
 	offset_bottom = 0.0
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = FuticBrandScript.get_theme()
 
 	var backdrop: ColorRect = ColorRect.new()
 	backdrop.name = "PauseBackdrop"
-	backdrop.color = Color(0.03, 0.05, 0.09, 0.72)
+	backdrop.color = Color(FuticBrandScript.NIGHT_TURF, 0.76)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -70,15 +73,7 @@ func build_ui() -> void:
 	_card = PanelContainer.new()
 	_card.name = "PauseMenuCard"
 	_card.custom_minimum_size = Vector2(720.0, 520.0)
-	var card_style: StyleBoxFlat = StyleBoxFlat.new()
-	card_style.bg_color = Color(0.07, 0.11, 0.17, 0.97)
-	card_style.border_color = Color(0.24, 0.62, 1.0, 0.92)
-	card_style.set_border_width_all(2)
-	card_style.set_corner_radius_all(12)
-	card_style.content_margin_left = 20
-	card_style.content_margin_right = 20
-	card_style.content_margin_top = 16
-	card_style.content_margin_bottom = 16
+	var card_style: StyleBoxFlat = FuticBrandScript.make_panel_style(Color(FuticBrandScript.NIGHT_TURF, 0.97), FuticBrandScript.BRONZE, 2, 3, 20, 16)
 	_card.add_theme_stylebox_override("panel", card_style)
 	center.add_child(_card)
 
@@ -129,18 +124,27 @@ func build_ui() -> void:
 	_pause_tab_box.add_theme_constant_override("separation", 12)
 	root_vbox.add_child(_pause_tab_box)
 
+	var lockup: FuticLogoControlScript = FuticLogoControlScript.new(
+		FuticLogoControlScript.Mode.LOCKUP_HORIZONTAL,
+		FuticBrandScript.CHALK,
+		FuticBrandScript.GOLD
+	)
+	lockup.custom_minimum_size = Vector2(204.0, 42.0)
+	lockup.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_pause_tab_box.add_child(lockup)
+
 	var title_lbl: Label = Label.new()
 	title_lbl.text = "JOGO PAUSADO"
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_font_size_override("font_size", 22)
-	title_lbl.modulate = Color(0.96, 0.98, 1.0, 1.0)
+	title_lbl.modulate = FuticBrandScript.CHALK
 	_pause_tab_box.add_child(title_lbl)
 
 	_mode_label = Label.new()
 	_mode_label.name = "PauseModeLabel"
 	_mode_label.text = "MODO DE JOGO"
 	_mode_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_mode_label.modulate = Color(0.75, 0.88, 1.0, 1.0)
+	_mode_label.modulate = FuticBrandScript.GOLD
 	_pause_tab_box.add_child(_mode_label)
 
 	_resume_btn = Button.new()
@@ -149,7 +153,7 @@ func build_ui() -> void:
 	_resume_btn.custom_minimum_size = Vector2(360.0, 42.0)
 	_resume_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_resume_btn.focus_mode = Control.FOCUS_NONE
-	_resume_btn.modulate = Color(0.75, 1.0, 0.80, 1.0)
+	FuticBrandScript.apply_primary_cta(_resume_btn, 18, 6)
 	_resume_btn.pressed.connect(func() -> void: resume_requested.emit())
 	_pause_tab_box.add_child(_resume_btn)
 
@@ -186,7 +190,7 @@ func build_ui() -> void:
 	_return_menu_btn.custom_minimum_size = Vector2(360.0, 38.0)
 	_return_menu_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_return_menu_btn.focus_mode = Control.FOCUS_NONE
-	_return_menu_btn.modulate = Color(1.0, 0.72, 0.66, 1.0)
+	FuticBrandScript.apply_alert_button(_return_menu_btn, 14, 6)
 	_return_menu_btn.pressed.connect(_on_return_menu_pressed)
 	_pause_tab_box.add_child(_return_menu_btn)
 
@@ -292,8 +296,8 @@ func select_tab(tab_name: String) -> void:
 		if target == "gameplay" and _gameplay_panel != null:
 			_gameplay_panel.sync_from_settings()
 
-	var active_col: Color = Color(1.0, 0.90, 0.45, 1.0)
-	var inactive_col: Color = Color(0.72, 0.78, 0.86, 1.0)
+	var active_col: Color = FuticBrandScript.GOLD
+	var inactive_col: Color = FuticBrandScript.PARCHMENT
 	if _tab_pause_btn != null:
 		_tab_pause_btn.modulate = active_col if target == "pause" else inactive_col
 	if _tab_settings_btn != null:
@@ -335,4 +339,4 @@ func _on_return_menu_pressed() -> void:
 func _reset_return_button_text() -> void:
 	if _return_menu_btn != null:
 		_return_menu_btn.text = "⌂ Voltar ao Menu Principal"
-		_return_menu_btn.modulate = Color(1.0, 0.72, 0.66, 1.0)
+		FuticBrandScript.apply_alert_button(_return_menu_btn, 14, 6)

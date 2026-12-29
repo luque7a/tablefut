@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 200" width="1120" height="800">
+  <g transform="translate(140,100) scale(1.4,1) translate(-100,-100)">
+    <path d="M92 28A64 64 0 0 0 92 156M108 44A64 64 0 0 1 108 172" fill="none" stroke="#F2EFE6" stroke-width="26"/>
+  </g>
+  <path d="M140 78L162 100L140 122L118 100Z" fill="#C9A45C"/>
+</svg>

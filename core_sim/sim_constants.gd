@@ -83,6 +83,7 @@ const FIS_CONTEST_WINDOW: float = 0.20
 
 const WINDUP_STEAL_RADIUS: float = 0.20
 const RECEPTION_RADIUS: float = 0.35
+const SLIDE_TACKLE_CONTACT_RADIUS: float = 0.55
 const GK_HIGH_PASS_INTERCEPT_RADIUS: float = 1.5
 const SET_PIECE_EXCLUSION_RADIUS: float = 2.5
 
@@ -165,36 +166,48 @@ const SKILL_CATALOG: Dictionary = {
 		"role": PlayerRole.OUTFIELD,
 		"cost": 14,
 		"cooldown": 4,
+		"category": "Ataque",
+		"description": "Obrigatória para chutar de primeira na Fase 2 após passe direto no pé.",
 	},
 	"chute_colocado": {
 		"name": "Chute Colocado (Curva)",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 18,
 		"cooldown": 4,
+		"category": "Ataque",
+		"description": "Chute em curva (Bézier) que contorna bloqueios e a borda da zona normal do goleiro. Tecla F alterna lado.",
 	},
 	"cavadinha": {
 		"name": "Cavadinha",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Ataque",
+		"description": "Chute lento em arco (65% vel.) que ignora sombra de bloqueio; só é interceptado dentro da pequena área.",
 	},
 	"bombeta": {
 		"name": "Bombeta",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Ataque",
+		"description": "Chute parado (wind-up 0,50s) com +4 FIN efetivo (teto 22) e +20% velocidade da bola.",
 	},
 	"corte_seco": {
 		"name": "Corte Seco / Finta",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Ataque",
+		"description": "Concede +8 DRI temporário em duelos 1v1 e esquiva carrinhos durante o turno (inclusive no wind-up).",
 	},
 	"arrancada": {
 		"name": "Arrancada",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 3,
+		"category": "Ataque",
+		"description": "Concede +2 casas extras de MOV no turno (não acumula com distância de carrinho).",
 	},
 	# Outfield — Playmaking & Midfield (6)
 	"lancamento_cirurgico": {
@@ -202,36 +215,48 @@ const SKILL_CATALOG: Dictionary = {
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Armação",
+		"description": "+15% de precisão em passes altos/longos (teto 50% acima de 10c) e reduz dispersão de 2 para 1 casa.",
 	},
 	"passe_de_trivela": {
 		"name": "Passe de Trivela",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Armação",
+		"description": "Passe rasteiro em curva (Bézier) sem dispersão de passe alto para contornar interceptadores. Tecla F alterna lado.",
 	},
 	"passe_em_profundidade": {
 		"name": "Passe em Profundidade",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Armação",
+		"description": "Aumenta em +30% a velocidade de um passe rasteiro, reduzindo a janela de interceptação.",
 	},
 	"toca_e_passa": {
 		"name": "Toca e Passa",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 14,
 		"cooldown": 4,
+		"category": "Armação",
+		"description": "Após passe rasteiro na Fase 1, arranca imediatamente durante o voo da bola com +2 casas extras de MOV.",
 	},
 	"dominio_orientado": {
 		"name": "Domínio Orientado",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 3,
+		"category": "Armação",
+		"description": "Elimina a pausa de domínio (0,20s) ao receber passe, saindo imediatamente em condução na Fase 2.",
 	},
 	"parede_pivo": {
 		"name": "Parede / Pivô",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 10,
 		"cooldown": 3,
+		"category": "Armação",
+		"description": "+6 FIS em divididas e protege flancos/costas: só pode ser desarmado pelo cone frontal de 90°.",
 	},
 	# Outfield — Defense & Physical (5)
 	"antecipacao": {
@@ -239,30 +264,40 @@ const SKILL_CATALOG: Dictionary = {
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Defesa",
+		"description": "Marca um corredor de até 3c × 1c; se um passe rasteiro cruzar e for alcançável a 4 c/s, intercepta limpo (CD 3 se não disparar).",
 	},
 	"espelhamento": {
 		"name": "Espelhamento",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 15,
 		"cooldown": 4,
+		"category": "Defesa",
+		"description": "Perseguição dinâmica sobre rival a até 4 casas; em contato lateral (<=0,5c) ignora o cone cego traseiro.",
 	},
 	"marcacao_cerrada": {
 		"name": "Marcação Cerrada",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Defesa",
+		"description": "A <=2 casas do alvo na saída do passe (exceto bola parada), soma +1 casa de dispersão (CD 3 se não disparar).",
 	},
 	"jogo_de_corpo": {
 		"name": "Jogo de Corpo",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 3,
+		"category": "Defesa",
+		"description": "Em contato sem bola com FIS >= rival, empurra-o 1,0 casa perpendicularmente ao vetor de corrida.",
 	},
 	"bote_limpo": {
 		"name": "Bote Limpo",
 		"role": PlayerRole.OUTFIELD,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Defesa",
+		"description": "+4 DEF e +0,35 casa no raio da Zona de Interceptação durante o turno.",
 	},
 	# Goalkeeper (4)
 	"ponte": {
@@ -270,24 +305,32 @@ const SKILL_CATALOG: Dictionary = {
 		"role": PlayerRole.GOALKEEPER,
 		"cost": 18,
 		"cooldown": 4,
+		"category": "Goleiro",
+		"description": "Expande em +30% a largura da Zona de Defesa do goleiro na área (teto de 3,4 casas).",
 	},
 	"reposicao_relampago": {
 		"name": "Reposição Relâmpago",
 		"role": PlayerRole.GOALKEEPER,
 		"cost": 12,
 		"cooldown": 3,
+		"category": "Goleiro",
+		"description": "Na Fase 2 após recuo ou encaixe limpo, elimina a pausa de 0,20s e passa com -50% wind-up e +25% velocidade.",
 	},
 	"saida_de_libero": {
 		"name": "Saída de Líbero",
 		"role": PlayerRole.GOALKEEPER,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Goleiro",
+		"description": "+2 casas de MOV e +5 DEF_GK ao sair da grande área como goleiro-linha.",
 	},
 	"lancamento_teleguiado": {
 		"name": "Lançamento Teleguiado",
 		"role": PlayerRole.GOALKEEPER,
 		"cost": 12,
 		"cooldown": 4,
+		"category": "Goleiro",
+		"description": "Disparado da grande área: +15% precisão (teto 50% acima de 10c) e reduz dispersão de 2 para 1 casa.",
 	},
 }
 
@@ -321,6 +364,13 @@ static func get_skill_cooldown(skill_id: String) -> int:
 		return -1
 	var entry: Dictionary = SKILL_CATALOG[skill_id] as Dictionary
 	return int(entry.get("cooldown", -1))
+
+
+static func get_skill_description(skill_id: String) -> String:
+	if not SKILL_CATALOG.has(skill_id):
+		return ""
+	var entry: Dictionary = SKILL_CATALOG[skill_id] as Dictionary
+	return str(entry.get("description", ""))
 
 
 static func is_valid_grid_cell(cell: Vector2i) -> bool:

@@ -6,7 +6,7 @@ uniform vec4 secondary_color : source_color = vec4(0.96, 0.97, 0.98, 1.0);
 uniform vec4 number_color : source_color = vec4(0.98, 0.98, 0.99, 1.0);
 uniform int pattern_mode = 0; // 0=solid, 1=vertical_stripes, 2=horizontal_hoops, 3=diagonal_sash, 4=color_block
 
-uniform sampler2D digits_atlas : source_color, filter_linear, repeat_disable; // Strip 10x1 (0..9)
+uniform sampler2D digits_atlas : source_color, filter_linear_mipmap, repeat_disable; // Strip 10x1 (0..9)
 uniform int jersey_number = 10; // 0..99
 uniform float torso_half_height = 0.115;
 uniform float torso_radius = 0.165;
@@ -102,8 +102,8 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float ndotl = dot(NORMAL, LIGHT);
-		float term_band = smoothstep(cel_threshold - cel_softness, cel_threshold + cel_softness, ndotl);
-		float cast_band = smoothstep(0.45, 0.55, ATTENUATION);
+		float term_band = step(cel_threshold, ndotl);
+		float cast_band = step(0.5, ATTENUATION);
 		float lit_band = term_band * cast_band;
 
 		vec3 shadow_factor = mix(vec3(1.0), shadow_tint.rgb, shadow_strength);

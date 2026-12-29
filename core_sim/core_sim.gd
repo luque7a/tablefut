@@ -127,6 +127,8 @@ class _AthleteRuntime:
 	var waypoint_index: int = 0
 	var is_sliding: bool = false
 	var slide_dir: Vector2 = Vector2.RIGHT
+	var moved_this_tick: bool = false
+	var sliding_this_tick: bool = false
 	var windup_elapsed: float = 0.0
 	var windup_duration: float = 0.0
 	var pending_action_order: PhaseOrderScript = null
@@ -177,6 +179,15 @@ class _AthleteRuntime:
 	var active_ponte: bool = false
 	var active_saida_de_libero: bool = false
 	var gk_received_clean_catch_or_backpass: bool = false
+	var gk_diving: bool = false
+	var gk_dive_delay_remaining: float = 0.0
+	var gk_dive_dir: Vector2 = Vector2.ZERO
+	var gk_dive_speed: float = 0.0
+	var gk_dive_dist_remaining: float = 0.0
+	var gk_dive_moved: float = 0.0
+	var gk_dive_target: Vector2 = Vector2.ZERO
+	var gk_dive_start_pos: Vector2 = Vector2.ZERO
+	var gk_dive_started_in_ga: bool = false
 
 
 static func _is_gk_outside_own_pa(p: PlayerStateScript) -> bool:
@@ -616,6 +627,8 @@ static func simulate_turn(
 		state.ball.prev_position = state.ball.position
 		for rt: _AthleteRuntime in runtimes:
 			rt.player.prev_position = rt.player.position
+			rt.moved_this_tick = false
+			rt.sliding_this_tick = false
 			if rt.player.is_goalkeeper():
 				var own_pa: Rect2 = SimConstantsScript.PENALTY_AREA_LEFT if rt.player.team_id == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.PENALTY_AREA_RIGHT
 				rt.player.is_gk_zone_active = (not rt.is_sliding) and _is_point_in_rect(rt.player.position, own_pa)
@@ -623,6 +636,9 @@ static func simulate_turn(
 
 		# 1. Advance athlete movement & control pause
 		for rt: _AthleteRuntime in runtimes:
+			if rt.gk_diving:
+				_advance_gk_dive(state, rt, dt)
+				continue
 			if rt.state == _RunnerState.CONTROL_PAUSE:
 				rt.control_pause_remaining -= dt
 				if rt.control_pause_remaining <= eps:
@@ -635,6 +651,9 @@ static func simulate_turn(
 			if rt.state == _RunnerState.PHASE1_MOVE or rt.state == _RunnerState.PHASE2_MOVE:
 				if rt.espelhamento_active:
 					continue
+				var started_sliding: bool = rt.is_sliding
+				rt.moved_this_tick = true
+				rt.sliding_this_tick = started_sliding
 				var move_res: Dictionary = _advance_athlete_movement(rt, dt, tick_start)
 				var finished_move: bool = bool(move_res.get("finished", false))
 				var time_used: float = float(move_res.get("time_used", dt))
@@ -673,6 +692,7 @@ static func simulate_turn(
 			if rt.state != _RunnerState.PHASE1_MOVE and rt.state != _RunnerState.PHASE2_MOVE:
 				continue
 			var esp_res: Dictionary = _advance_espelhamento_pursuit(state, rt, rt_by_id, dt, phase2_trigger_released)
+			rt.moved_this_tick = true
 			var esp_finished: bool = bool(esp_res.get("finished", false))
 			var esp_time_used: float = float(esp_res.get("time_used", dt))
 
@@ -722,7 +742,7 @@ static func simulate_turn(
 			for opp: _AthleteRuntime in runtimes:
 				if opp.player.team_id == rt.player.team_id:
 					continue
-				if opp.state != _RunnerState.PHASE1_MOVE and opp.state != _RunnerState.PHASE2_MOVE:
+				if not opp.moved_this_tick:
 					continue
 				if opp.player.prev_position.distance_squared_to(opp.player.position) <= 1e-12:
 					continue
@@ -736,7 +756,7 @@ static func simulate_turn(
 					SimConstantsScript.WINDUP_STEAL_RADIUS
 				)
 				if hit.hit:
-					if opp.is_sliding and (rt.active_dodge_slide or (rt.modifiers != null and rt.modifiers.dodge_slide_tackle)):
+					if opp.sliding_this_tick and (rt.active_dodge_slide or (rt.modifiers != null and rt.modifiers.dodge_slide_tackle)):
 						if not rt.dodged_sliders.has(opp.player.player_id):
 							rt.dodged_sliders[opp.player.player_id] = true
 							_emit_event(result, tick, tick_start + hit.t * steal_check_frac * dt, "slide_tackle_dodged", rt.player.player_id, opp.player.player_id, rt.player.position, {"during_windup": true})
@@ -772,7 +792,7 @@ static func simulate_turn(
 				var was_p1_wu: bool = (rt.state == _RunnerState.PHASE1_WINDUP)
 				rt.state = _RunnerState.PHASE1_DONE if was_p1_wu else _RunnerState.FINISHED
 
-				if best_stealer.is_sliding:
+				if best_stealer.sliding_this_tick:
 					best_stealer.cannot_pickup_deflection = true
 					rt.cannot_pickup_deflection = true
 					MatchRulesScript.reset_offside_for_team(state, rt.player.team_id)
@@ -1268,6 +1288,140 @@ static func _launch_ball_from_order(
 		{"action": order.action_type, "speed": speed}
 	)
 
+	if is_shot:
+		_trigger_gk_reactive_dive(state, rt, runtimes, intended_target, actual_target, result, tick, release_time)
+
+
+static func _trigger_gk_reactive_dive(
+	state: MatchStateScript,
+	shooter_rt: _AthleteRuntime,
+	runtimes: Array[_AthleteRuntime],
+	intended_target: Vector2,
+	actual_target: Vector2,
+	result: TurnResult,
+	tick: int,
+	release_time: float
+) -> void:
+	var shooter: PlayerStateScript = shooter_rt.player
+	var def_team: int = 1 - shooter.team_id
+	var def_pa: Rect2 = SimConstantsScript.PENALTY_AREA_RIGHT if def_team == SimConstantsScript.TeamSide.RIGHT else SimConstantsScript.PENALTY_AREA_LEFT
+	var def_ga: Rect2 = SimConstantsScript.GOAL_AREA_RIGHT if def_team == SimConstantsScript.TeamSide.RIGHT else SimConstantsScript.GOAL_AREA_LEFT
+
+	var gk_rt: _AthleteRuntime = null
+	for rt: _AthleteRuntime in runtimes:
+		if rt.player != null and rt.player.team_id == def_team and rt.player.is_goalkeeper():
+			gk_rt = rt
+			break
+	if gk_rt == null:
+		return
+
+	var gk: PlayerStateScript = gk_rt.player
+	if not _is_point_in_rect(gk.position, def_pa):
+		return
+	if gk_rt.is_sliding:
+		return
+
+	var dive_aim: Vector2 = intended_target if state.ball.is_curved else actual_target
+	var dive_target: Vector2 = AttributeFormulasScript.compute_gk_dive_target(
+		gk.position,
+		shooter.position,
+		dive_aim,
+		def_pa
+	)
+	var has_ponte: bool = gk_rt.active_ponte
+	var max_dive_dist: float = AttributeFormulasScript.gk_dive_max_distance(gk.alc, has_ponte)
+	var dive_speed: float = AttributeFormulasScript.gk_dive_speed(gk.alc, gk.mov, has_ponte)
+	var react_t: float = AttributeFormulasScript.gk_dive_reaction_time(gk.alc)
+
+	var to_target: Vector2 = dive_target - gk.position
+	var raw_dist: float = to_target.length()
+	var dive_dir: Vector2 = to_target / raw_dist if raw_dist > SimConstantsScript.EPSILON else Vector2.ZERO
+	var clamped_dist: float = minf(raw_dist, max_dive_dist)
+
+	gk_rt.gk_diving = true
+	gk_rt.gk_dive_delay_remaining = react_t
+	gk_rt.gk_dive_dir = dive_dir
+	gk_rt.gk_dive_speed = dive_speed
+	gk_rt.gk_dive_dist_remaining = clamped_dist
+	gk_rt.gk_dive_moved = 0.0
+	gk_rt.gk_dive_target = dive_target
+	gk_rt.gk_dive_start_pos = gk.position
+	gk_rt.gk_dive_started_in_ga = _is_point_in_rect(gk.position, def_ga)
+
+	if gk_rt.state == _RunnerState.PHASE1_MOVE:
+		gk_rt.active_waypoints.clear()
+		gk_rt.waypoint_index = 0
+		gk_rt.state = _RunnerState.PHASE1_DONE
+	elif gk_rt.state == _RunnerState.PHASE2_MOVE:
+		gk_rt.active_waypoints.clear()
+		gk_rt.waypoint_index = 0
+		gk_rt.state = _RunnerState.FINISHED
+
+	_emit_event(
+		result,
+		tick,
+		release_time,
+		"gk_dive",
+		gk.player_id,
+		shooter.player_id,
+		dive_target,
+		{
+			"origin": gk.position,
+			"target": dive_target,
+			"max_dist": max_dive_dist,
+			"speed": dive_speed,
+			"react_time": react_t,
+		}
+	)
+
+
+static func _advance_gk_dive(
+	state: MatchStateScript,
+	rt: _AthleteRuntime,
+	dt: float
+) -> void:
+	var gk: PlayerStateScript = rt.player
+	var eps: float = SimConstantsScript.EPSILON
+	if not state.ball.in_flight or not state.ball.is_shot:
+		rt.gk_diving = false
+		gk.velocity = Vector2.ZERO
+		return
+
+	var move_dt: float = dt
+	if rt.gk_dive_delay_remaining > eps:
+		if rt.gk_dive_delay_remaining >= dt - eps:
+			rt.gk_dive_delay_remaining = maxf(0.0, rt.gk_dive_delay_remaining - dt)
+			gk.velocity = Vector2.ZERO
+			return
+		move_dt = dt - rt.gk_dive_delay_remaining
+		rt.gk_dive_delay_remaining = 0.0
+
+	if rt.gk_dive_dist_remaining <= eps or rt.gk_dive_dir.length_squared() <= 1e-12:
+		rt.gk_diving = false
+		gk.velocity = Vector2.ZERO
+		return
+
+	var step: float = minf(rt.gk_dive_speed * move_dt, rt.gk_dive_dist_remaining)
+	var def_pa: Rect2 = SimConstantsScript.PENALTY_AREA_LEFT if gk.team_id == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.PENALTY_AREA_RIGHT
+	var next_pos: Vector2 = gk.position + rt.gk_dive_dir * step
+	next_pos.x = clampf(next_pos.x, def_pa.position.x, def_pa.end.x)
+	next_pos.y = clampf(next_pos.y, def_pa.position.y, def_pa.end.y)
+	var actual_step: float = gk.position.distance_to(next_pos)
+	if actual_step > eps:
+		gk.facing = rt.gk_dive_dir
+		gk.position = next_pos
+		gk.velocity = rt.gk_dive_dir * rt.gk_dive_speed
+		rt.gk_dive_moved += actual_step
+		rt.gk_dive_dist_remaining = maxf(0.0, rt.gk_dive_dist_remaining - actual_step)
+		rt.moved_this_tick = true
+	else:
+		gk.velocity = Vector2.ZERO
+		rt.gk_dive_dist_remaining = 0.0
+
+	if rt.gk_dive_dist_remaining <= eps:
+		rt.gk_diving = false
+		gk.velocity = Vector2.ZERO
+
 
 static func _step_ball_flight(
 	state: MatchStateScript,
@@ -1397,23 +1551,28 @@ static func _step_ball_flight(
 							should_gk_test = true
 
 				if should_gk_test:
+					var gk_zone_rt: _AthleteRuntime = rt_by_id.get(gk_player.player_id, null) as _AthleteRuntime
 					var gk_allowed: bool = true
 					var gk_clip_rect: Rect2 = def_pa
 					if ball.is_cavadinha:
-						gk_allowed = _is_point_in_rect(gk_player.position, def_ga)
+						gk_allowed = _is_point_in_rect(gk_player.position, def_ga) and (gk_zone_rt == null or not gk_zone_rt.gk_diving or gk_zone_rt.gk_dive_started_in_ga)
 						gk_clip_rect = def_ga
 					if gk_allowed:
 						var shot_d: float = ball.origin_position.distance_to(ball.target_position)
-						var gk_zone_rt: _AthleteRuntime = rt_by_id.get(gk_player.player_id, null) as _AthleteRuntime
 						var has_ponte: bool = (gk_zone_rt != null and gk_zone_rt.active_ponte)
-						var zone_w: float = AttributeFormulasScript.gk_effective_zone_width(gk_player.alc, shot_d, has_ponte)
+						var dive_moved: float = gk_zone_rt.gk_dive_moved if gk_zone_rt != null else 0.0
+						var zone_w: float = (
+							AttributeFormulasScript.gk_diving_zone_width(gk_player.alc, shot_d, has_ponte, dive_moved)
+							if ball.is_shot
+							else AttributeFormulasScript.gk_effective_zone_width(gk_player.alc, shot_d, has_ponte)
+						)
 						var gk_orient_dir: Vector2 = ball.shot_chord_dir if (ball.is_curved and ball.shot_chord_dir.length_squared() > 1e-12) else dir
 						var gk_hit: SimGeometryScript.HitResult = SimGeometryScript.segment_gk_zone_intersect(
 							p0, p1, gk_player.position, gk_orient_dir, zone_w, gk_clip_rect
 						)
 						if gk_hit.hit:
 							gk_hit_t = gk_hit.t
-							gk_hit_rt = rt_by_id.get(gk_player.player_id, null) as _AthleteRuntime
+							gk_hit_rt = gk_zone_rt
 							gk_hit_pt = gk_hit.point
 							gk_hit_norm = gk_hit.normal
 
@@ -1444,7 +1603,12 @@ static func _step_ball_flight(
 				var full_shot_d: float = ball.origin_position.distance_to(ball.target_position)
 				var full_gk_rt: _AthleteRuntime = rt_by_id.get(gk_player.player_id, null) as _AthleteRuntime
 				var full_has_ponte: bool = (full_gk_rt != null and full_gk_rt.active_ponte)
-				var full_zone_w: float = AttributeFormulasScript.gk_effective_zone_width(gk_player.alc, full_shot_d, full_has_ponte)
+				var full_dive_moved: float = full_gk_rt.gk_dive_moved if full_gk_rt != null else 0.0
+				var full_zone_w: float = (
+					AttributeFormulasScript.gk_diving_zone_width(gk_player.alc, full_shot_d, full_has_ponte, full_dive_moved)
+					if ball.is_shot
+					else AttributeFormulasScript.gk_effective_zone_width(gk_player.alc, full_shot_d, full_has_ponte)
+				)
 				var full_orient: Vector2 = ball.shot_chord_dir if (ball.is_curved and ball.shot_chord_dir.length_squared() > 1e-12) else dir
 				var future_gk_hit: SimGeometryScript.HitResult = SimGeometryScript.segment_gk_zone_intersect(
 					p0, ball.target_position, gk_player.position, full_orient, full_zone_w, def_pa
@@ -1490,9 +1654,9 @@ static func _step_ball_flight(
 				continue
 
 		# Sliding opponent intercepts ground ball/pass
-		if rt.is_sliding and not ball.is_airborne and not ball.is_shot and p.team_id != ball.last_touch_team_id:
+		if rt.sliding_this_tick and not ball.is_airborne and not ball.is_shot and p.team_id != ball.last_touch_team_id:
 			var slide_hit: SimGeometryScript.HitResult = SimGeometryScript.swept_circles_intersect(
-				p0, p1, p.prev_position, p.position, SimConstantsScript.RECEPTION_RADIUS
+				p0, p1, p.prev_position, p.position, SimConstantsScript.SLIDE_TACKLE_CONTACT_RADIUS
 			)
 			if slide_hit.hit and slide_hit.t < best_t - eps:
 				best_t = slide_hit.t
@@ -1560,6 +1724,7 @@ static func _step_ball_flight(
 		var event_time: float = step_start_time + best_t * (move_dist / speed)
 		if best_kind == "gk_save":
 			var gk_p: PlayerStateScript = best_rt.player
+			best_rt.gk_diving = false
 			if not ball.is_shot:
 				best_rt.gk_received_clean_catch_or_backpass = true
 				MatchRulesScript.reset_offside_for_team(state, 1 - gk_p.team_id)
@@ -1703,14 +1868,14 @@ static func _resolve_carrier_interactions(
 	var best_slide_t: float = 2.0
 	var best_slide_pt: Vector2 = carrier.position
 	for opp: _AthleteRuntime in runtimes:
-		if opp.player.team_id == carrier.team_id or not opp.is_sliding:
+		if opp.player.team_id == carrier.team_id or not opp.sliding_this_tick:
 			continue
 		var hit: SimGeometryScript.HitResult = SimGeometryScript.swept_circles_intersect(
 			opp.player.prev_position,
 			opp.player.position,
 			carrier.prev_position,
 			carrier.position,
-			SimConstantsScript.RECEPTION_RADIUS
+			SimConstantsScript.SLIDE_TACKLE_CONTACT_RADIUS
 		)
 		if hit.hit:
 			if carrier_dodges_slide:
@@ -1745,7 +1910,7 @@ static func _resolve_carrier_interactions(
 	# 2. Check non-sliding defenders for 1v1 / Double-Team Duels
 	var overlapping_eligible: Array[Dictionary] = []
 	for opp: _AthleteRuntime in runtimes:
-		if opp.player.team_id == carrier.team_id or opp.is_sliding:
+		if opp.player.team_id == carrier.team_id or opp.sliding_this_tick:
 			continue
 		var radius: float = _get_effective_interception_radius(opp)
 		var hit: SimGeometryScript.HitResult = SimGeometryScript.swept_circles_intersect(

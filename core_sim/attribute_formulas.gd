@@ -143,6 +143,49 @@ static func gk_effective_zone_width(alc: int, shot_distance: float, has_ponte: b
 	return minf(2.8, raw_width)
 
 
+static func gk_dive_reaction_time(alc: int) -> float:
+	return lerpf(0.16, 0.06, float(clampi(alc, 0, 20)) / 20.0)
+
+
+static func gk_dive_speed(alc: int, mov: int, has_ponte: bool = false) -> float:
+	var base: float = 2.60 + 0.09 * float(clampi(alc, 0, 20)) + 0.05 * float(clampi(mov, 0, 20))
+	return base * (1.20 if has_ponte else 1.0)
+
+
+static func gk_dive_max_distance(alc: int, has_ponte: bool = false) -> float:
+	var base: float = 0.85 + 0.055 * float(clampi(alc, 0, 20))
+	return base * (1.30 if has_ponte else 1.0)
+
+
+static func gk_diving_zone_width(
+	alc: int,
+	shot_distance: float,
+	has_ponte: bool = false,
+	dive_distance_moved: float = 0.0
+) -> float:
+	var min_w: float = 1.10 if has_ponte else 0.90
+	var base_w: float = gk_effective_zone_width(alc, shot_distance, has_ponte)
+	return maxf(min_w, base_w - 2.0 * maxf(0.0, dive_distance_moved))
+
+
+static func compute_gk_dive_target(
+	gk_pos: Vector2,
+	shot_origin: Vector2,
+	shot_target: Vector2,
+	own_pa: Rect2
+) -> Vector2:
+	var ab: Vector2 = shot_target - shot_origin
+	var ab_len_sq: float = ab.length_squared()
+	var proj: Vector2 = shot_target
+	if ab_len_sq > 1e-12:
+		var t: float = clampf((gk_pos - shot_origin).dot(ab) / ab_len_sq, 0.0, 1.0)
+		proj = shot_origin + ab * t
+	proj.y = clampf(proj.y, SimConstantsScript.GOAL_MIN_Y - 0.25, SimConstantsScript.GOAL_MAX_Y + 0.25)
+	proj.x = clampf(proj.x, own_pa.position.x, own_pa.end.x)
+	proj.y = clampf(proj.y, own_pa.position.y, own_pa.end.y)
+	return proj
+
+
 static func gk_penalty_zone_width(alc: int) -> float:
 	return 0.85 * gk_base_zone_width(alc)
 

@@ -299,6 +299,12 @@ func test_animation_machine_all_nine_states_synced_with_subtick_events() -> void
 	assert_true(absf(p_dive.body_rot.x) > 0.8, "GK dive tilts horizontally toward ball")
 	assert_true(p_dive.body_offset.y > p_idle.body_offset.y, "GK dive lifts off turf")
 
+	# Reactive gk_dive event (even when shot beats GK and scores without gk_rebound/clean_catch)
+	am.reset()
+	am.on_subtick_event({"type": "gk_dive", "time": 0.35, "actor_id": 99, "target_id": 5, "pos": Vector2(22.0, 8.3)}, false, Vector2(21.5, 6.0), Vector2.LEFT)
+	var p_reactive_dive: AthleteAnimMachineScript.PoseResult = am.compute_pose(0.55, 0.0, false)
+	assert_eq(p_reactive_dive.state_name, "gk_dive", "Reactive gk_dive event triggers GK_DIVE animation state")
+
 	pb.free()
 	pv.free()
 

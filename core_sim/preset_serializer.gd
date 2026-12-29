@@ -59,6 +59,22 @@ static func create_default_preset(
 		Vector2i(9, 4),
 		Vector2i(9, 8),
 	]
+	var ko_atk: Array[Vector2i] = [
+		Vector2i(0, 6),
+		Vector2i(3, 3),
+		Vector2i(3, 9),
+		Vector2i(6, 6),
+		Vector2i(9, 4),
+		Vector2i(11, 6),
+	]
+	var ko_def: Array[Vector2i] = [
+		Vector2i(0, 6),
+		Vector2i(3, 3),
+		Vector2i(3, 9),
+		Vector2i(6, 6),
+		Vector2i(8, 4),
+		Vector2i(8, 8),
+	]
 	var ca: Array[Vector2i] = [
 		Vector2i(1, 6),
 		Vector2i(22, 0),
@@ -106,6 +122,8 @@ static func create_default_preset(
 			p.dri = 3
 			p.def = 3
 		p.kickoff_position = ko[i]
+		p.kickoff_attack_position = ko_atk[i]
+		p.kickoff_defense_position = ko_def[i]
 		p.corner_attack_position = ca[i]
 		p.corner_defense_position = cd[i]
 		preset.players.append(p)
@@ -134,6 +152,10 @@ static func mirror_preset_to_side(
 		if p == null:
 			continue
 		p.kickoff_position = Vector2i(max_x - p.kickoff_position.x, p.kickoff_position.y)
+		if p.kickoff_attack_position != Vector2i(-1, -1):
+			p.kickoff_attack_position = Vector2i(max_x - p.kickoff_attack_position.x, p.kickoff_attack_position.y)
+		if p.kickoff_defense_position != Vector2i(-1, -1):
+			p.kickoff_defense_position = Vector2i(max_x - p.kickoff_defense_position.x, p.kickoff_defense_position.y)
 		p.corner_attack_position = Vector2i(max_x - p.corner_attack_position.x, p.corner_attack_position.y)
 		p.corner_defense_position = Vector2i(max_x - p.corner_defense_position.x, p.corner_defense_position.y)
 
@@ -163,6 +185,8 @@ static func to_dict(preset: TeamPresetScript) -> Dictionary:
 			"fir": p.fir,
 			"skills": skills_copy,
 			"kickoff_position": _vec2i_to_dict(p.kickoff_position),
+			"kickoff_attack_position": _vec2i_to_dict(p.kickoff_attack_position),
+			"kickoff_defense_position": _vec2i_to_dict(p.kickoff_defense_position),
 			"corner_attack_position": _vec2i_to_dict(p.corner_attack_position),
 			"corner_defense_position": _vec2i_to_dict(p.corner_defense_position),
 		}
@@ -237,6 +261,8 @@ static func from_dict(data: Dictionary) -> TeamPresetScript:
 				for sk: Variant in raw_skills as Array:
 					pp.skills.append(str(sk))
 			pp.kickoff_position = _dict_to_vec2i(pd.get("kickoff_position", {}), Vector2i.ZERO)
+			pp.kickoff_attack_position = _dict_to_vec2i(pd.get("kickoff_attack_position", {}), Vector2i(-1, -1))
+			pp.kickoff_defense_position = _dict_to_vec2i(pd.get("kickoff_defense_position", {}), Vector2i(-1, -1))
 			pp.corner_attack_position = _dict_to_vec2i(pd.get("corner_attack_position", {}), Vector2i.ZERO)
 			pp.corner_defense_position = _dict_to_vec2i(pd.get("corner_defense_position", {}), Vector2i.ZERO)
 			var raw_app: Variant = pd.get("appearance", {})
@@ -244,7 +270,58 @@ static func from_dict(data: Dictionary) -> TeamPresetScript:
 				pp.appearance = _deserialize_appearance_dict(raw_app as Dictionary)
 			preset.players.append(pp)
 
+	_ensure_dual_kickoff_positions(preset)
 	return preset
+
+
+static func _ensure_dual_kickoff_positions(preset: TeamPresetScript) -> void:
+	if preset == null or preset.players.is_empty():
+		return
+	var has_atk: bool = false
+	var has_def: bool = false
+	for p: PlayerPresetScript in preset.players:
+		if p == null:
+			continue
+		if p.kickoff_attack_position != Vector2i(-1, -1):
+			has_atk = true
+		if p.kickoff_defense_position != Vector2i(-1, -1):
+			has_def = true
+
+	if not has_atk:
+		var taker_idx: int = -1
+		for i: int in range(preset.players.size()):
+			var p: PlayerPresetScript = preset.players[i]
+			if p != null:
+				p.kickoff_attack_position = p.kickoff_position
+				if not p.is_goalkeeper():
+					taker_idx = i
+		var already_at_center: bool = false
+		for p: PlayerPresetScript in preset.players:
+			if p != null and not p.is_goalkeeper() and p.kickoff_attack_position == SimConstantsScript.KICKOFF_CELL:
+				already_at_center = true
+				break
+		if not already_at_center and taker_idx >= 0:
+			preset.players[taker_idx].kickoff_attack_position = SimConstantsScript.KICKOFF_CELL
+
+	if not has_def:
+		var used: Dictionary = {}
+		var step_dir: int = -1 if preset.team_side == SimConstantsScript.TeamSide.LEFT else 1
+		for p: PlayerPresetScript in preset.players:
+			if p == null:
+				continue
+			var c: Vector2i = p.kickoff_position
+			while (
+				PresetValidatorScript.is_in_kickoff_exclusion_zone(Vector2(c))
+				or not PresetValidatorScript.is_in_own_half(c, preset.team_side)
+				or used.has(c)
+			):
+				var next_x: int = clampi(c.x + step_dir, SimConstantsScript.GRID_MIN_X, SimConstantsScript.GRID_MAX_X)
+				if next_x == c.x:
+					c.y = clampi((c.y + 1) % SimConstantsScript.GRID_ROWS, SimConstantsScript.GRID_MIN_Y, SimConstantsScript.GRID_MAX_Y)
+				else:
+					c.x = next_x
+			p.kickoff_defense_position = c
+			used[c] = true
 
 
 static func to_json(preset: TeamPresetScript, pretty: bool = false) -> String:
@@ -430,6 +507,10 @@ const _APPEARANCE_COLOR_KEYS: Array[String] = [
 	"left_sleeve_override",
 	"right_sleeve_override",
 	"number_color",
+	"cleat_color",
+	"head_accessory_color_b",
+	"eye_color",
+	"brow_color",
 ]
 
 const _APPEARANCE_VEC3_KEYS: Array[String] = [

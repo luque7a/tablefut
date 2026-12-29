@@ -14,6 +14,7 @@ const EXPLICIT_LABEL: String = "Ghost Preview (sem adversário)"
 
 const SimConstantsScript: GDScript = preload("res://core_sim/sim_constants.gd")
 const AttributeFormulasScript: GDScript = preload("res://core_sim/attribute_formulas.gd")
+const MatchRulesScript: GDScript = preload("res://core_sim/match_rules.gd")
 const MatchStateScript: GDScript = preload("res://core_sim/match_state.gd")
 const PlayerStateScript: GDScript = preload("res://core_sim/player_state.gd")
 const PhaseOrderScript: GDScript = preload("res://core_sim/phase_order.gd")
@@ -96,7 +97,8 @@ func get_last_preview() -> Dictionary:
 func compute_preview(
 	live_state: MatchStateScript,
 	orders: TurnOrdersScript,
-	controlled_team_id: int
+	controlled_team_id: int,
+	teammate_orders: TurnOrdersScript = null
 ) -> Dictionary:
 	_ensure_visual_root()
 	_clear_visuals()
@@ -120,6 +122,12 @@ func compute_preview(
 
 	var ghost_state: MatchStateScript = _build_isolated_nominal_state(live_state, controlled_team_id)
 	var team_orders: TurnOrdersScript = _clone_orders(orders, controlled_team_id, ghost_state.turn_number)
+	if teammate_orders != null:
+		for mate_pid: int in teammate_orders.get_ordered_player_ids():
+			if team_orders.get_phase1(mate_pid) == null and teammate_orders.get_phase1(mate_pid) != null:
+				team_orders.set_phase1(mate_pid, teammate_orders.get_phase1(mate_pid).clone() as PhaseOrderScript)
+			if team_orders.get_phase2(mate_pid) == null and teammate_orders.get_phase2(mate_pid) != null:
+				team_orders.set_phase2(mate_pid, teammate_orders.get_phase2(mate_pid).clone() as PhaseOrderScript)
 	var opp_orders: TurnOrdersScript = TurnOrdersScript.new()
 	opp_orders.team_id = 1 - controlled_team_id
 	opp_orders.turn_number = ghost_state.turn_number
@@ -358,11 +366,22 @@ func _collect_destination_metrics(
 				continue
 			var d: float = origin.distance_to(po.action_target)
 			if po.action_type == SimConstantsScript.ActionType.SHOOT:
+				var curve_side: int = int(po.skill_params.get("curve_side", 1))
+				var prob: Dictionary = MatchRulesScript.estimate_shot_goal_probability(
+					live_state,
+					p,
+					origin,
+					po.action_target,
+					po.skill_id,
+					curve_side
+				)
 				fin_markers.append({
 					"player_id": pid,
 					"target": po.action_target,
-					"fin_accuracy": AttributeFormulasScript.shot_accuracy(p.fin, d),
-					"fin_effective": AttributeFormulasScript.effective_fin(p.fin, d),
+					"fin_accuracy": float(prob.get("shot_accuracy", AttributeFormulasScript.shot_accuracy(p.fin, d))),
+					"fin_effective": int(prob.get("fin_effective", AttributeFormulasScript.effective_fin(p.fin, d))),
+					"goal_chance": float(prob.get("goal_chance", 0.0)),
+					"goal_chance_pct": int(prob.get("goal_chance_pct", 0)),
 				})
 			else:
 				var is_high: bool = (po.action_type == SimConstantsScript.ActionType.PASS_HIGH)
