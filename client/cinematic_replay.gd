@@ -158,6 +158,19 @@ func has_any_highlights() -> bool:
 	return not get_highlight_history().is_empty()
 
 
+## Saving slide tackles stay in history for manual replays (KEY_C / HUD button),
+## but they never trigger the automatic cinematic replay on their own: only
+## goals and hard saves auto-play.
+static func highlights_include_auto_replay(highlights: Array) -> bool:
+	for h_var: Variant in highlights:
+		if not (h_var is Dictionary):
+			continue
+		var kind: String = str((h_var as Dictionary).get("kind", ""))
+		if kind != HIGHLIGHT_SAVING_SLIDE:
+			return true
+	return false
+
+
 # ------------------------------------------------------------------------------
 # Highlight Analyzer (Goals, Hard Saves, Saving Slide Tackles)
 # ------------------------------------------------------------------------------

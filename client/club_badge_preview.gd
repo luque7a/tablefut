@@ -65,6 +65,10 @@ func _draw_badge(center: Vector2, r: float) -> void:
 			for k: int in range(6):
 				var ang: float = deg_to_rad(float(k) * 60.0 - 90.0)
 				pts.append(center + Vector2(cos(ang), sin(ang)) * r * 0.92)
+		"roundel":
+			for k: int in range(24):
+				var ang: float = deg_to_rad(float(k) * 15.0)
+				pts.append(center + Vector2(cos(ang), sin(ang)) * r * 0.92)
 		_:
 			pts = PackedVector2Array([
 				center + Vector2(-r * 0.80, -r * 0.85),
@@ -94,6 +98,45 @@ func _draw_badge(center: Vector2, r: float) -> void:
 		)
 	elif badge_id == "diamond_star":
 		draw_circle(center, r * 0.26, secondary_color)
+	elif badge_id == "roundel":
+		draw_circle(center, r * 0.30, secondary_color)
+		draw_circle(center, r * 0.16, primary_color)
+	elif badge_id == "winged_crest":
+		# Side wings flanking the shield
+		var wing_l: PackedVector2Array = PackedVector2Array([
+			center + Vector2(-r * 0.78, -r * 0.30),
+			center + Vector2(-r * 1.30, -r * 0.62),
+			center + Vector2(-r * 0.95, r * 0.10),
+		])
+		var wing_r: PackedVector2Array = PackedVector2Array([
+			center + Vector2(r * 0.78, -r * 0.30),
+			center + Vector2(r * 1.30, -r * 0.62),
+			center + Vector2(r * 0.95, r * 0.10),
+		])
+		draw_colored_polygon(wing_l, secondary_color)
+		draw_colored_polygon(wing_r, secondary_color)
+		draw_circle(center, r * 0.20, secondary_color)
+	elif badge_id == "star_spangled":
+		# Scattered star studs around the shield
+		var star_offsets: Array[Vector2] = [
+			Vector2(0.0, -r * 0.55), Vector2(-r * 0.50, -r * 0.15),
+			Vector2(r * 0.50, -r * 0.15), Vector2(-r * 0.32, r * 0.42),
+			Vector2(r * 0.32, r * 0.42),
+		]
+		for off: Vector2 in star_offsets:
+			draw_circle(center + off, r * 0.11, secondary_color)
+	elif badge_id == "chevron_shield":
+		# Bold V chevron across the shield
+		draw_line(
+			center + Vector2(-r * 0.62, -r * 0.10),
+			center + Vector2(0.0, r * 0.42),
+			secondary_color, 4.0
+		)
+		draw_line(
+			center + Vector2(r * 0.62, -r * 0.10),
+			center + Vector2(0.0, r * 0.42),
+			secondary_color, 4.0
+		)
 	else:
 		draw_circle(center, r * 0.22, secondary_color)
 
@@ -122,6 +165,40 @@ func _draw_jersey(center: Vector2, r: float) -> void:
 			draw_line(center + Vector2(-r * 0.52, r * 0.30), center + Vector2(r * 0.52, r * 0.30), secondary_color, 3.0)
 		"diagonal_sash":
 			draw_line(center + Vector2(-r * 0.45, -r * 0.80), center + Vector2(r * 0.48, r * 0.84), secondary_color, 4.0)
+		"halves":
+			var half_pts: PackedVector2Array = PackedVector2Array([
+				center + Vector2(0.0, -r * 0.85),
+				center + Vector2(r * 0.50, -r * 0.85),
+				center + Vector2(r * 1.05, -r * 0.25),
+				center + Vector2(r * 0.75, r * 0.15),
+				center + Vector2(r * 0.55, -r * 0.05),
+				center + Vector2(r * 0.55, r * 0.90),
+				center + Vector2(0.0, r * 0.90),
+			])
+			draw_colored_polygon(half_pts, secondary_color)
+		"chest_band":
+			draw_rect(
+				Rect2(center + Vector2(-r * 0.55, -r * 0.28), Vector2(r * 1.10, r * 0.36)),
+				secondary_color, true
+			)
+		"chevron":
+			draw_line(center + Vector2(-r * 0.50, -r * 0.35), center + Vector2(0.0, r * 0.18), secondary_color, 4.0)
+			draw_line(center + Vector2(r * 0.50, -r * 0.35), center + Vector2(0.0, r * 0.18), secondary_color, 4.0)
+		"raglan_sleeves":
+			var sleeve_l: PackedVector2Array = PackedVector2Array([
+				center + Vector2(-r * 0.50, -r * 0.85),
+				center + Vector2(-r * 0.55, -r * 0.05),
+				center + Vector2(-r * 0.75, r * 0.15),
+				center + Vector2(-r * 1.05, -r * 0.25),
+			])
+			var sleeve_r: PackedVector2Array = PackedVector2Array([
+				center + Vector2(r * 0.50, -r * 0.85),
+				center + Vector2(r * 0.55, -r * 0.05),
+				center + Vector2(r * 0.75, r * 0.15),
+				center + Vector2(r * 1.05, -r * 0.25),
+			])
+			draw_colored_polygon(sleeve_l, secondary_color)
+			draw_colored_polygon(sleeve_r, secondary_color)
 		_:
 			draw_circle(center + Vector2(0.0, -r * 0.75), r * 0.18, secondary_color)
 

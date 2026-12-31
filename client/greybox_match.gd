@@ -3060,7 +3060,9 @@ func _on_sandbox_turn_packet_ready(packet_b64: String, turn_num: int) -> void:
 	if cinematic_replay != null:
 		var rec_entry: Dictionary = cinematic_replay.record_turn_packet_b64(packet_b64)
 		var hist_idx: int = cinematic_replay.get_history_count() - 1
-		if cinematic_replay.auto_replay_enabled and not (rec_entry.get("highlights", []) as Array).is_empty():
+		# Saving slide tackles no longer auto-trigger the cinematic replay;
+		# they remain available via manual KEY_C / HUD highlight playback.
+		if cinematic_replay.auto_replay_enabled and CinematicReplayControllerScript.highlights_include_auto_replay(rec_entry.get("highlights", []) as Array):
 			_pending_auto_replay_index = hist_idx
 
 	if playback_controller != null and playback_controller.load_packet_b64(packet_b64):

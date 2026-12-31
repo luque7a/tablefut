@@ -4,7 +4,7 @@ render_mode specular_disabled, ambient_light_disabled, cull_back;
 uniform vec4 primary_color : source_color = vec4(0.14, 0.48, 0.92, 1.0);
 uniform vec4 secondary_color : source_color = vec4(0.96, 0.97, 0.98, 1.0);
 uniform vec4 number_color : source_color = vec4(0.98, 0.98, 0.99, 1.0);
-uniform int pattern_mode = 0; // 0=solid, 1=vertical_stripes, 2=horizontal_hoops, 3=diagonal_sash, 4=color_block
+uniform int pattern_mode = 0; // 0=solid, 1=vertical_stripes, 2=horizontal_hoops, 3=diagonal_sash, 4=color_block(GK), 5=halves, 6=chest_band, 7=chevron, 8=raglan_sleeves
 
 uniform sampler2D digits_atlas : source_color, filter_linear_mipmap, repeat_disable; // Strip 10x1 (0..9)
 uniform int jersey_number = 10; // 0..99
@@ -66,6 +66,26 @@ void fragment() {
 	} else if (pattern_mode == 4) {
 		float panel_mask = step(0.56, abs(v_local_pos.z) / torso_radius);
 		col = mix(primary_color.rgb, secondary_color.rgb, panel_mask);
+	} else if (pattern_mode == 5) {
+		// Half-and-half: clean vertical split left/right
+		float half_mask = step(0.0, v_local_pos.z);
+		col = mix(primary_color.rgb, secondary_color.rgb, half_mask);
+	} else if (pattern_mode == 6) {
+		// Single horizontal chest band
+		float band_mask = smoothstep(0.44, 0.48, h_norm) * (1.0 - smoothstep(0.60, 0.64, h_norm));
+		col = mix(primary_color.rgb, secondary_color.rgb, band_mask);
+	} else if (pattern_mode == 7) {
+		// Chest chevron (V) symmetric about the front center
+		float a = angle_u - 0.5;
+		a -= floor(a + 0.5);
+		float x_sym = abs(a) * 4.0;
+		float v_line = abs((h_norm - 0.30) - x_sym * 0.28);
+		float chev_mask = 1.0 - smoothstep(0.09, 0.13, v_line);
+		col = mix(primary_color.rgb, secondary_color.rgb, chev_mask);
+	} else if (pattern_mode == 8) {
+		// Raglan: contrasting shoulder yoke across the top of the torso
+		float yoke = smoothstep(0.70, 0.78, h_norm);
+		col = mix(primary_color.rgb, secondary_color.rgb, yoke);
 	}
 
 	// Clean rounded crewneck collar trim at top opening (slight U-dip at front chest)

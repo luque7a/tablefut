@@ -14,6 +14,10 @@ const TurnOrdersScript: GDScript = preload("res://core_sim/turn_orders.gd")
 const CoreSimScript: GDScript = preload("res://core_sim/core_sim.gd")
 const SkillEngineScript: GDScript = preload("res://core_sim/skill_engine.gd")
 
+## Minimum desired distance (in cells) between teammates when choosing
+## off-ball movement targets, to avoid clumping.
+const MIN_TEAMMATE_SPACING: float = 2.0
+
 const PROFILE_DEFENSIVE_COUNTER: String = "defensive_counter"
 const PROFILE_POSSESSION_TIKI_TAKA: String = "possession_tiki_taka"
 const PROFILE_PRESS_SWEEPER_GK: String = "press_sweeper_gk"
@@ -185,6 +189,69 @@ func _find_nearest_opponent(pos: Vector2, opps: Array[PlayerStateScript]) -> Pla
 			best_d = d
 			best = o
 	return best
+
+
+func _team_occupied_cells(mates: Array[PlayerStateScript], self_id: int) -> Array[Vector2i]:
+	## Current grid cells occupied by teammates (excluding self).
+	var cells: Array[Vector2i] = []
+	for m: PlayerStateScript in mates:
+		if m == null or m.player_id == self_id:
+			continue
+		cells.append(Vector2i(round(m.position.x), round(m.position.y)))
+	return cells
+
+
+func _cell_is_free(cell: Vector2i, occupied: Array[Vector2i], min_spacing: float) -> bool:
+	var c: Vector2 = Vector2(float(cell.x), float(cell.y))
+	for o: Vector2i in occupied:
+		if c.distance_to(Vector2(float(o.x), float(o.y))) < min_spacing:
+			return false
+	return true
+
+
+func _ring_offsets(radius: int) -> Array[Vector2i]:
+	## Deterministic list of cells on the square ring of the given radius.
+	var offs: Array[Vector2i] = []
+	for dy: int in range(-radius, radius + 1):
+		for dx: int in range(-radius, radius + 1):
+			if absi(dx) != radius and absi(dy) != radius:
+				continue
+			offs.append(Vector2i(dx, dy))
+	return offs
+
+
+func _dispersed_target(
+	mates: Array[PlayerStateScript],
+	p: PlayerStateScript,
+	base_target: Vector2,
+	max_ring: int = 4
+) -> Vector2:
+	## Snaps a desired target to a grid cell and, when teammates already
+	## occupy (or are about to occupy) nearby cells, searches outward in a
+	## deterministic ring (rotated per player) for a free cell that keeps
+	## MIN_TEAMMATE_SPACING away from teammates. Prevents off-ball clumping.
+	var occupied: Array[Vector2i] = _team_occupied_cells(mates, p.player_id)
+	var anchor: Vector2 = Vector2(
+		clampf(round(base_target.x), float(SimConstantsScript.GRID_MIN_X), float(SimConstantsScript.GRID_MAX_X)),
+		clampf(round(base_target.y), float(SimConstantsScript.GRID_MIN_Y), float(SimConstantsScript.GRID_MAX_Y))
+	)
+	var anchor_cell: Vector2i = Vector2i(round(anchor.x), round(anchor.y))
+	if _cell_is_free(anchor_cell, occupied, MIN_TEAMMATE_SPACING):
+		return anchor
+	for spacing: float in [MIN_TEAMMATE_SPACING, 1.0]:
+		for ring: int in range(1, max_ring + 1):
+			var offs: Array[Vector2i] = _ring_offsets(ring)
+			var rot: int = p.player_id % offs.size() if offs.size() > 0 else 0
+			for i: int in range(offs.size()):
+				var off: Vector2i = offs[(i + rot) % offs.size()]
+				var cell: Vector2i = anchor_cell + off
+				if cell.x < SimConstantsScript.GRID_MIN_X or cell.x > SimConstantsScript.GRID_MAX_X:
+					continue
+				if cell.y < SimConstantsScript.GRID_MIN_Y or cell.y > SimConstantsScript.GRID_MAX_Y:
+					continue
+				if _cell_is_free(cell, occupied, spacing):
+					return Vector2(float(cell.x), float(cell.y))
+	return anchor
 
 
 func _sanitize_orders(state: MatchStateScript, orders: TurnOrdersScript) -> TurnOrdersScript:

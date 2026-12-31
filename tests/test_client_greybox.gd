@@ -339,6 +339,77 @@ func test_input_controller_web_safe_controls() -> void:
 	pv.free()
 
 
+func test_slide_tackle_button_routing() -> void:
+	# LMB e RMB diferenciam a etapa do carrinho: LMB -> Etapa 1, RMB -> Etapa 2.
+	# O preview de hover NÃO infere a etapa a partir de ordens existentes.
+	var left: TeamPresetScript = _make_valid_team(SimConstantsScript.TeamSide.LEFT)
+	var right: TeamPresetScript = _make_valid_team(SimConstantsScript.TeamSide.RIGHT)
+	var state: MatchStateScript = MatchStateScript.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	state.current_set_piece = SimConstantsScript.SetPieceType.NONE
+	for p: PlayerStateScript in state.players:
+		p.has_ball = false
+
+	var pv: PitchViewScript = PitchViewScript.new()
+	pv.build_pitch()
+	pv.sync_from_match_state(state)
+
+	var ic: InputControllerScript = InputControllerScript.new()
+	ic.bind_scene(pv, null)
+	ic.bind_match_state(state, SimConstantsScript.TeamSide.LEFT)
+
+	var previews: Array[Dictionary] = []
+	ic.drag_preview_changed.connect(func(d: Dictionary) -> void:
+		previews.append(d)
+	)
+
+	# --- RMB com carrinho armado roteia para a Etapa 2 (após movimento na Etapa 1) ---
+	ic.handle_primary_click(Vector2(3.0, 9.0)) # seleciona jogador 2 em (3, 9)
+	assert_eq(ic.selected_player_id, 2, "Selected player 2 for RMB slide test")
+	ic.handle_primary_click(Vector2(4.0, 9.0)) # movimento Etapa 1: (3, 9) -> (4, 9)
+	var p1_mv: PhaseOrderScript = ic.current_orders.get_phase1(2)
+	assert_true(p1_mv != null and p1_mv.has_movement(), "Phase 1 movement drafted for player 2")
+
+	var key_r: InputEventKey = InputEventKey.new()
+	key_r.keycode = KEY_R
+	key_r.pressed = true
+	ic.handle_key_event(key_r)
+	assert_true(ic.slide_tackle_armed, "R armed slide mode")
+	ic.handle_secondary_click(Vector2(5.0, 9.0)) # RMB -> carrinho na Etapa 2
+	var p2_st: PhaseOrderScript = ic.current_orders.get_phase2(2)
+	assert_true(p2_st != null and p2_st.action_type == SimConstantsScript.ActionType.SLIDE_TACKLE, "RMB slide routes to Etapa 2")
+	assert_true(not ic.slide_tackle_armed, "RMB slide commit disarms slide mode")
+
+	# --- LMB com carrinho armado roteia para a Etapa 1 ---
+	ic.clear_selection() # limpa a seleção anterior para poder trocar de jogador
+	ic.handle_primary_click(Vector2(3.0, 3.0)) # seleciona jogador 1 em (3, 3)
+	assert_eq(ic.selected_player_id, 1, "Selected player 1 for LMB slide test")
+	ic.handle_primary_click(Vector2(4.0, 3.0)) # movimento Etapa 1: (3, 3) -> (4, 3)
+	ic.handle_key_event(key_r) # rearma o carrinho
+	assert_true(ic.slide_tackle_armed, "R re-armed for LMB slide test")
+	ic.handle_primary_click(Vector2(6.0, 3.0)) # LMB -> carrinho na Etapa 1 (substitui o movimento)
+	var p1_st: PhaseOrderScript = ic.current_orders.get_phase1(1)
+	assert_true(p1_st != null and p1_st.action_type == SimConstantsScript.ActionType.SLIDE_TACKLE, "LMB slide routes to Etapa 1")
+	assert_true(ic.current_orders.get_phase2(1) == null, "LMB slide clears Etapa 2")
+	assert_true(not ic.slide_tackle_armed, "LMB slide commit disarms slide mode")
+
+	# --- Preview de hover: a etapa NÃO é mais inferida do movimento da Etapa 1 ---
+	ic.handle_primary_click(Vector2(3.0, 3.0)) # re-seleciona jogador 1
+	ic.handle_primary_click(Vector2(4.0, 3.0)) # novo movimento Etapa 1 (substitui o carrinho anterior)
+	ic.handle_key_event(key_r) # arma o carrinho novamente
+	previews.clear()
+	var sel_p1: PlayerStateScript = state.get_player(1)
+	ic._emit_slide_aim_preview(sel_p1, Vector2(6.0, 3.0), null)
+	assert_eq(previews.size(), 1, "Hover preview emitted")
+	var prev: Dictionary = previews[0]
+	assert_eq(prev["kind"], "slide", "Preview kind is slide")
+	assert_eq(int(prev["phase"]), 1, "Preview stays on Etapa 1 even with Etapa 1 movement drafted")
+	assert_approx(prev["from_pos"].x, 3.0, "Preview starts from the player's real position, not the draft endpoint")
+	assert_approx(prev["from_pos"].y, 3.0, "Preview from_pos y preserved")
+
+	ic.free()
+	pv.free()
+
+
 func test_greybox_main_scene_loads_headless_without_errors() -> void:
 	var packed: PackedScene = ResourceLoader.load("res://client/greybox_match.tscn") as PackedScene
 	assert_true(packed != null, "greybox_match.tscn loaded")

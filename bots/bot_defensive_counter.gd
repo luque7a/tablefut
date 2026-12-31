@@ -49,8 +49,6 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 	var fast_break_target: PlayerStateScript = null
 	if carrier != null and carrier.team_id == team_id:
 		var best_score: float = -1e9
-	if carrier != null and carrier.team_id == team_id:
-		var best_score: float = -1e9
 		var ground_max: float = AttributeFormulasScript.max_ground_pass_distance(carrier.pot)
 		var high_max: float = AttributeFormulasScript.max_high_pass_distance(carrier.pot)
 		var has_high_skill: bool = carrier.is_skill_available("lancamento_cirurgico", state.turn_number) or carrier.is_skill_available("lancamento_teleguiado", state.turn_number)
@@ -159,7 +157,8 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 			var sup_x: float = clampf(p.position.x + attack_dir * 3.0, 2.0, 20.0)
 			if p.slot_index <= 2:
 				sup_x = clampf(lerpf(own_goal_x, carrier.position.x, 0.45), 2.0, 20.0)
-			var sup_step: Vector2 = _find_safe_step(state, team_id, p.position, Vector2(sup_x, clampf(p.position.y, 2.0, 10.0)), sup_b)
+			var sup_target: Vector2 = _dispersed_target(mates, p, Vector2(sup_x, clampf(p.position.y, 2.0, 10.0)))
+			var sup_step: Vector2 = _find_safe_step(state, team_id, p.position, sup_target, sup_b)
 			if sup_step != p.position:
 				po_m.waypoints.append(sup_step)
 				orders.set_phase1(p.player_id, po_m)
@@ -167,7 +166,11 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 
 		# Low block defense
 		var block_x: float = lerpf(own_goal_x, state.ball.position.x, 0.38 if p.slot_index <= 3 else 0.60)
-		var block_pt: Vector2 = Vector2(clampf(block_x, 1.5, 20.5), clampf(state.ball.position.y + float(p.slot_index - 3) * 1.2, 1.5, 10.5))
+		var block_pt: Vector2 = _dispersed_target(
+			mates,
+			p,
+			Vector2(clampf(block_x, 1.5, 20.5), clampf(state.ball.position.y + float(p.slot_index - 3) * 1.2, 1.5, 10.5))
+		)
 
 		if (
 			not used_antecipacao

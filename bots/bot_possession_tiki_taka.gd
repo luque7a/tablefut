@@ -176,15 +176,19 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 						continue
 			var tri_x: float = clampf(carrier.position.x + attack_dir * (2.5 if p.slot_index >= 3 else -1.5), 2.0, 20.0)
 			var tri_y: float = clampf(carrier.position.y + (2.5 if p.slot_index % 2 == 0 else -2.5), 1.5, 10.5)
-			var tri_step: Vector2 = _find_safe_step(state, team_id, p.position, Vector2(tri_x, tri_y), p.get_mov_budget())
+			var tri_target: Vector2 = _dispersed_target(mates, p, Vector2(tri_x, tri_y))
+			var tri_step: Vector2 = _find_safe_step(state, team_id, p.position, tri_target, p.get_mov_budget())
 			if tri_step != p.position:
 				po_m.waypoints.append(tri_step)
 				orders.set_phase1(p.player_id, po_m)
 			continue
 
-		# Balanced midfield pressing when off-ball
-		var zone_x: float = lerpf(own_goal_x, state.ball.position.x, 0.55)
-		var def_pt: Vector2 = _find_safe_step(state, team_id, p.position, Vector2(zone_x, state.ball.position.y), p.get_mov_budget())
+		# Balanced midfield pressing when off-ball: each player holds a
+		# slot-based zone around the ball instead of converging on one point.
+		var zone_x: float = lerpf(own_goal_x, state.ball.position.x, 0.55) + float(p.slot_index - 3) * attack_dir * 1.5
+		var zone_y: float = state.ball.position.y + float(p.slot_index - 3) * 1.6
+		var zone_target: Vector2 = _dispersed_target(mates, p, Vector2(zone_x, zone_y))
+		var def_pt: Vector2 = _find_safe_step(state, team_id, p.position, zone_target, p.get_mov_budget())
 		if def_pt != p.position:
 			var po_d: PhaseOrderScript = PhaseOrderScript.new()
 			po_d.waypoints.append(def_pt)

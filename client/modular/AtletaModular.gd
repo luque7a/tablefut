@@ -160,6 +160,14 @@ func apply_legacy_appearance_dict(
 			pat_id = 3
 		"color_block":
 			pat_id = 5
+		"halves":
+			pat_id = 4
+		"chest_band":
+			pat_id = 6
+		"chevron":
+			pat_id = 7
+		"raglan_sleeves":
+			pat_id = 5
 		_:
 			pat_id = 0
 
