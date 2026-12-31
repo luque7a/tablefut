@@ -358,7 +358,7 @@ func test_snap_half_rounding_ties() -> void:
 
 
 func test_snap_occupancy_ties_and_cascade() -> void:
-	# 1. Earlier arrival wins; 2nd retreats toward own defensive half and takes ball if carrier
+	# 1. Earlier arrival wins; 2nd circles the contested cell (ring search) and takes ball if carrier
 	var a1: SimGeometryScript.SnapAthlete = SimGeometryScript.make_snap_athlete(
 		1, SimConstantsScript.TeamSide.LEFT, Vector2(10.1, 6.0), 0.5, 5, false
 	)
@@ -368,8 +368,8 @@ func test_snap_occupancy_ties_and_cascade() -> void:
 	var list_1: Array[SimGeometryScript.SnapAthlete] = [a1, a2]
 	var res_1: SimGeometryScript.SnapResult = SimGeometryScript.resolve_end_of_turn_snap(list_1, Vector2(10.2, 6.0), 2)
 	assert_eq(res_1.player_cells[1], Vector2i(10, 6), "Earlier arrival (id=1) stays at (10,6)")
-	assert_eq(res_1.player_cells[2], Vector2i(9, 6), "Later arrival (id=2, LEFT) retreats to (9,6)")
-	assert_eq(res_1.ball_cell, Vector2i(9, 6), "Ball follows displaced carrier id=2 to (9,6)")
+	assert_eq(res_1.player_cells[2], Vector2i(9, 5), "Later arrival (id=2, LEFT) circles to (9,5)")
+	assert_eq(res_1.ball_cell, Vector2i(9, 5), "Ball follows displaced carrier id=2 to (9,5)")
 
 	# 2. Simultaneous arrival -> higher FIS wins; equal FIS -> lower ID wins; uncontested bystander not evicted
 	var b1: SimGeometryScript.SnapAthlete = SimGeometryScript.make_snap_athlete(
@@ -385,7 +385,7 @@ func test_snap_occupancy_ties_and_cascade() -> void:
 	var res_2: SimGeometryScript.SnapResult = SimGeometryScript.resolve_end_of_turn_snap(list_2, Vector2(11.0, 6.0), -1)
 	assert_eq(res_2.player_cells[11], Vector2i(12, 6), "Higher FIS (15 vs 8) stays at (12,6)")
 	assert_eq(res_2.player_cells[12], Vector2i(13, 6), "Uncontested bystander at (13,6) stays put")
-	assert_eq(res_2.player_cells[10], Vector2i(14, 6), "Displaced RIGHT athlete skips occupied (13,6) to (14,6)")
+	assert_eq(res_2.player_cells[10], Vector2i(13, 5), "Displaced RIGHT athlete circles ring to (13,5), skipping occupied (12,6)/(13,6)")
 
 	# Equal FIS tiebreak -> lower player_id wins
 	var c1: SimGeometryScript.SnapAthlete = SimGeometryScript.make_snap_athlete(
@@ -397,9 +397,9 @@ func test_snap_occupancy_ties_and_cascade() -> void:
 	var list_3: Array[SimGeometryScript.SnapAthlete] = [c1, c2]
 	var res_3: SimGeometryScript.SnapResult = SimGeometryScript.resolve_end_of_turn_snap(list_3, Vector2(5.0, 6.0), -1)
 	assert_eq(res_3.player_cells[3], Vector2i(5, 6), "Lower player_id=3 wins equal FIS tie")
-	assert_eq(res_3.player_cells[4], Vector2i(4, 6), "Higher player_id=4 retreats to (4,6)")
+	assert_eq(res_3.player_cells[4], Vector2i(4, 5), "Higher player_id=4 circles to (4,5)")
 
-	# 3. Goal-line Stage 2 adjacent y fallback (LEFT at x=0, y=6 cannot step left -> moves to (0,5))
+	# 3. Goal-line ring wrap (LEFT at x=0, y=6: left column off-grid -> wraps to (0,5))
 	var g1: SimGeometryScript.SnapAthlete = SimGeometryScript.make_snap_athlete(
 		20, SimConstantsScript.TeamSide.LEFT, Vector2(0.0, 6.0), 0.5, 10, false
 	)
@@ -409,9 +409,9 @@ func test_snap_occupancy_ties_and_cascade() -> void:
 	var list_4: Array[SimGeometryScript.SnapAthlete] = [g1, g2]
 	var res_4: SimGeometryScript.SnapResult = SimGeometryScript.resolve_end_of_turn_snap(list_4, Vector2(0.0, 6.0), -1)
 	assert_eq(res_4.player_cells[20], Vector2i(0, 6), "Winner stays at (0,6)")
-	assert_eq(res_4.player_cells[21], Vector2i(0, 5), "Displaced at goal line x=0 uses Stage 2 adjacent y=(0,5)")
+	assert_eq(res_4.player_cells[21], Vector2i(0, 5), "Displaced at goal line x=0 wraps ring to (0,5)")
 
-	# 4. Corner Stage 3 spiral fallback when Stage 1 (no cells left) and Stage 2 ((0,1) occupied) are blocked
+	# 4. Corner ring fallback: top row off-grid and (0,1) occupied -> first free cell (1,0)
 	var k0: SimGeometryScript.SnapAthlete = SimGeometryScript.make_snap_athlete(
 		30, SimConstantsScript.TeamSide.LEFT, Vector2(0.0, 0.0), 0.1, 10, false
 	)
@@ -423,4 +423,4 @@ func test_snap_occupancy_ties_and_cascade() -> void:
 	)
 	var list_5: Array[SimGeometryScript.SnapAthlete] = [k0, k1, k_disp]
 	var res_5: SimGeometryScript.SnapResult = SimGeometryScript.resolve_end_of_turn_snap(list_5, Vector2(0.0, 0.0), -1)
-	assert_eq(res_5.player_cells[32], Vector2i(1, 0), "Corner spiral picks nearest free cell (1,0)")
+	assert_eq(res_5.player_cells[32], Vector2i(1, 0), "Corner ring picks first free cell (1,0)")

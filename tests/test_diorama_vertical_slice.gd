@@ -466,6 +466,113 @@ func test_cinematic_replays_goal_hard_save_saving_slide_and_reconnect_history() 
 	pv.free()
 
 
+func test_saving_slide_tackle_does_not_auto_trigger_cinematic_replay() -> void:
+	var left: TeamPresetScript = _make_team(SimConstantsScript.TeamSide.LEFT)
+	var right: TeamPresetScript = _make_team(SimConstantsScript.TeamSide.RIGHT)
+
+	# Packet 1: Goal (auto-replay eligible)
+	var s_goal: MatchStateScript = MatchStateScript.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	_clear_ball_owners(s_goal)
+	s_goal.turn_seed = 101
+	s_goal.get_player(5).position = Vector2(19.0, 6.0)
+	s_goal.get_player(5).fin = 20
+	s_goal.get_player(5).pot = 16
+	s_goal.get_player(5).has_ball = true
+	s_goal.ball.set_owned_by(5, SimConstantsScript.TeamSide.LEFT, Vector2(19.0, 6.0))
+	s_goal.get_player(6).position = Vector2(22.0, 2.0) # GK away from goalmouth
+	var o_goal: TurnOrdersScript = TurnOrdersScript.new()
+	o_goal.team_id = SimConstantsScript.TeamSide.LEFT
+	o_goal.set_phase1(5, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 6.0)))
+	var rec_goal: TurnRecorderScript = TurnRecorderScript.new()
+	CoreSimScript.simulate_turn(s_goal, o_goal, TurnOrdersScript.new(), true, rec_goal)
+	assert_eq(rec_goal.stoppage_reason, "goal", "Goal turn scored for auto-replay test")
+	var pkt_goal: PackedByteArray = PacketCodecScript.encode_turn_packet(rec_goal)
+
+	# Packet 2: Hard Save (GK Rebound) - also auto-replay eligible
+	var s_save: MatchStateScript = MatchStateScript.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	_clear_ball_owners(s_save)
+	s_save.turn_seed = 202
+	s_save.get_player(5).position = Vector2(18.0, 6.0)
+	s_save.get_player(5).fin = 16
+	s_save.get_player(5).pot = 12
+	s_save.get_player(5).has_ball = true
+	s_save.ball.set_owned_by(5, SimConstantsScript.TeamSide.LEFT, Vector2(18.0, 6.0))
+	s_save.get_player(6).position = Vector2(22.0, 6.0)
+	s_save.get_player(6).alc = 20
+	s_save.get_player(6).fir = 10 # FIN 16 vs FIR 10 -> gk_rebound
+	var o_save: TurnOrdersScript = TurnOrdersScript.new()
+	o_save.team_id = SimConstantsScript.TeamSide.LEFT
+	o_save.set_phase1(5, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 6.0)))
+	var rec_save: TurnRecorderScript = TurnRecorderScript.new()
+	CoreSimScript.simulate_turn(s_save, o_save, TurnOrdersScript.new(), true, rec_save)
+	assert_true(rec_save.events.any(func(e: TurnRecorderScript.RecordedEvent) -> bool: return e.event_type == "gk_rebound"), "Hard save gk_rebound recorded for auto-replay test")
+	var pkt_save: PackedByteArray = PacketCodecScript.encode_turn_packet(rec_save)
+
+	# Packet 3: Saving slide tackle only (steal during windup) - manual replay only
+	var s_slide: MatchStateScript = MatchStateScript.create_from_presets(left, right, 15, SimConstantsScript.TeamSide.LEFT)
+	_clear_ball_owners(s_slide)
+	s_slide.turn_seed = 303
+	s_slide.get_player(5).position = Vector2(18.0, 6.0)
+	s_slide.get_player(5).fin = 16
+	s_slide.get_player(5).has_ball = true
+	s_slide.ball.set_owned_by(5, SimConstantsScript.TeamSide.LEFT, Vector2(18.0, 6.0))
+	s_slide.get_player(7).position = Vector2(17.0, 6.0) # 1 cell orthogonal -> steals 0.35s shot windup!
+	s_slide.get_player(7).mov = 10
+	var o_sl_l: TurnOrdersScript = TurnOrdersScript.new()
+	o_sl_l.team_id = SimConstantsScript.TeamSide.LEFT
+	o_sl_l.set_phase1(5, _make_order([], SimConstantsScript.ActionType.SHOOT, Vector2(22.5, 6.0)))
+	var o_sl_r: TurnOrdersScript = TurnOrdersScript.new()
+	o_sl_r.team_id = SimConstantsScript.TeamSide.RIGHT
+	o_sl_r.set_phase1(7, _make_order([Vector2(18.0, 6.0)], SimConstantsScript.ActionType.SLIDE_TACKLE))
+	var rec_slide: TurnRecorderScript = TurnRecorderScript.new()
+	CoreSimScript.simulate_turn(s_slide, o_sl_l, o_sl_r, true, rec_slide)
+	assert_true(rec_slide.events.any(func(e: TurnRecorderScript.RecordedEvent) -> bool: return e.event_type == "windup_stolen_slide"), "Saving slide windup steal recorded")
+	var pkt_slide: PackedByteArray = PacketCodecScript.encode_turn_packet(rec_slide)
+
+	# --- Unit level: auto-replay filter helper ---
+	var cr: CinematicReplayControllerScript = CinematicReplayControllerScript.new()
+	var e_goal: Dictionary = cr.record_turn_packet_bytes(pkt_goal)
+	var e_save: Dictionary = cr.record_turn_packet_bytes(pkt_save)
+	var e_slide: Dictionary = cr.record_turn_packet_bytes(pkt_slide)
+	assert_eq(cr.get_history_count(), 3, "3 turn packets stored")
+
+	var hl_slide: Array = e_slide.get("highlights", []) as Array
+	assert_true(not hl_slide.is_empty(), "Saving slide highlight still detected (detection unchanged)")
+	assert_true(hl_slide.any(func(h: Variant) -> bool: return (h as Dictionary).get("kind", "") == CinematicReplayControllerScript.HIGHLIGHT_SAVING_SLIDE), "Detected SAVING_SLIDE highlight kind")
+
+	assert_true(CinematicReplayControllerScript.highlights_include_auto_replay(e_goal.get("highlights", []) as Array), "Goal highlight auto-triggers replay")
+	assert_true(CinematicReplayControllerScript.highlights_include_auto_replay(e_save.get("highlights", []) as Array), "Hard save highlight auto-triggers replay")
+	assert_true(not CinematicReplayControllerScript.highlights_include_auto_replay(hl_slide), "Saving slide alone does NOT auto-trigger replay")
+	assert_true(not CinematicReplayControllerScript.highlights_include_auto_replay([]), "Plain turn (no highlights) does not auto-trigger replay")
+	var mixed: Array = []
+	mixed.append_array(e_goal.get("highlights", []) as Array)
+	mixed.append_array(hl_slide)
+	assert_true(CinematicReplayControllerScript.highlights_include_auto_replay(mixed), "Goal + slide combo still auto-triggers (goal wins)")
+	cr.free()
+
+	# --- Scene level: sandbox packet ingestion queues auto replay only for goal/hard save ---
+	var packed: PackedScene = ResourceLoader.load("res://client/greybox_match.tscn") as PackedScene
+	assert_true(packed != null, "greybox_match.tscn loaded")
+	var inst: GreyboxMatchScript = packed.instantiate() as GreyboxMatchScript
+	inst._build_nodes()
+	inst._start_local_sandbox_match()
+	inst.cinematic_replay.auto_replay_enabled = true
+
+	inst._on_sandbox_turn_packet_ready(Marshalls.raw_to_base64(pkt_slide), 1)
+	assert_eq(inst._pending_auto_replay_index, -1, "Saving slide turn does NOT queue automatic replay")
+
+	inst._on_sandbox_turn_packet_ready(Marshalls.raw_to_base64(pkt_goal), 2)
+	assert_true(inst._pending_auto_replay_index >= 0, "Goal turn queues automatic replay")
+
+	# Manual replay path stays intact for saving slide highlights (KEY_C / HUD button)
+	inst._pending_auto_replay_index = -1
+	assert_true(inst.cinematic_replay.start_highlight_replay(0, 0), "Manual highlight replay still works for saving slide turn")
+	inst.cinematic_replay.skip_replay()
+	assert_true(not inst.cinematic_replay.is_replaying(), "Manual slide replay terminated cleanly")
+
+	inst.free()
+
+
 # ------------------------------------------------------------------------------
 # 5. Compatibility Scene Integration & Headless Frame Performance Budget
 # ------------------------------------------------------------------------------

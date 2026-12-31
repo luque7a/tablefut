@@ -663,16 +663,16 @@ func _emit_slide_aim_preview(sel_p: PlayerStateScript, aim_pos: Vector2, hov_opp
 		return
 	var target_raw: Vector2 = hov_opp.position if hov_opp != null else aim_pos
 	var snapped_st: Vector2 = Vector2(PitchViewScript.snap_sim_to_cell(target_raw))
+	# O botão pressionado decide a etapa do carrinho: LMB = Etapa 1, RMB = Etapa 2.
+	# O preview mostra a Etapa 1 (partida da posição atual, alcance total do carrinho);
+	# a etapa NÃO é mais inferida a partir de ordens existentes no draft.
 	var p1: PhaseOrderScript = current_orders.get_phase1(sel_p.player_id) if current_orders != null else null
 	var from_pos: Vector2 = sel_p.position
 	var max_slide_dist: float = sel_p.get_slide_tackle_distance()
 	var phase_idx: int = 1
+	var rmb_hint: String = ""
 	if p1 != null and p1.has_movement() and not p1.is_slide_tackle():
-		from_pos = p1.get_end_position(sel_p.position)
-		var total_mov: float = _get_total_mov_budget(sel_p)
-		var rem_mov: float = maxf(0.0, total_mov - p1.compute_movement_distance(sel_p.position))
-		max_slide_dist = minf(rem_mov, sel_p.get_slide_tackle_distance())
-		phase_idx = 2
+		rmb_hint = " • RMB: Etapa 2 após o movimento"
 	var diff: Vector2 = snapped_st - from_pos
 	var dist: float = diff.length()
 	var in_range: bool = dist > SimConstantsScript.EPSILON and dist <= max_slide_dist + SimConstantsScript.EPSILON
@@ -680,7 +680,7 @@ func _emit_slide_aim_preview(sel_p: PlayerStateScript, aim_pos: Vector2, hov_opp
 	var defl_end: Vector2 = snapped_st + dir * SimConstantsScript.SLIDE_TACKLE_DEFLECTION_DIST
 	var status_txt: String = "%.1f/%.1fc" % [dist, max_slide_dist] if in_range else "FORA DO ALCANCE (%.1f/%.1fc)" % [dist, max_slide_dist]
 	var opp_tag: String = " → %s" % hov_opp.player_name if hov_opp != null else ""
-	var title_prefix: String = "CARRINHO (Etapa 2)" if phase_idx == 2 else "CARRINHO"
+	var title_prefix: String = "CARRINHO (Etapa 1 • LMB)"
 	_drag_last_preview = {
 		"active": true,
 		"kind": "slide",
@@ -693,7 +693,7 @@ func _emit_slide_aim_preview(sel_p: PlayerStateScript, aim_pos: Vector2, hov_opp
 		"in_range": in_range,
 		"clamped": false,
 		"max_dist": max_slide_dist,
-		"label": "%s%s • %s" % [title_prefix, opp_tag, status_txt],
+		"label": "%s%s • %s%s" % [title_prefix, opp_tag, status_txt, rmb_hint],
 	}
 	drag_preview_changed.emit(_drag_last_preview)
 

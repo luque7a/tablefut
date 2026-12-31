@@ -508,3 +508,58 @@ func test_dual_kickoff_formations_validation_board_match_and_migration() -> void
 	assert_true(bool(mig_res["ok"]), "Legacy JSON auto-migrates dual kickoff formations")
 	var mig_preset: TeamPresetScript = mig_res["preset"] as TeamPresetScript
 	assert_true(PresetValidatorScript.validate_preset(mig_preset).is_valid, "Migrated preset passes full validation")
+
+
+# ------------------------------------------------------------------------------
+# 8. Badge & Uniform expansion: new IDs round-trip + backward compat + PT-BR labels
+# ------------------------------------------------------------------------------
+func test_badge_uniform_expansion_roundtrip_and_backward_compat() -> void:
+	# All new IDs are registered in the serializer arrays
+	for bid: String in ["roundel", "winged_crest", "star_spangled", "chevron_shield"]:
+		assert_true(PresetSerializerScript.BADGE_IDS.has(bid), "New badge id %s is registered" % bid)
+	for pat: String in ["halves", "chest_band", "chevron", "raglan_sleeves"]:
+		assert_true(PresetSerializerScript.UNIFORM_PATTERNS.has(pat), "New uniform pattern %s is registered" % pat)
+
+	# JSON round-trip preserves every registered badge and pattern
+	var preset: TeamPresetScript = PresetSerializerScript.create_default_preset("Expansao", SimConstantsScript.TeamSide.LEFT)
+	for bid: String in PresetSerializerScript.BADGE_IDS:
+		preset.badge_id = bid
+		var res: Dictionary = PresetSerializerScript.from_json(PresetSerializerScript.to_json(preset, false))
+		assert_true(bool(res["ok"]), "JSON roundtrip ok for badge %s" % bid)
+		assert_eq((res["preset"] as TeamPresetScript).badge_id, bid, "Badge %s preserved in roundtrip" % bid)
+	for pat: String in PresetSerializerScript.UNIFORM_PATTERNS:
+		preset.uniform_pattern = pat
+		var res2: Dictionary = PresetSerializerScript.from_json(PresetSerializerScript.to_json(preset, false))
+		assert_true(bool(res2["ok"]), "JSON roundtrip ok for pattern %s" % pat)
+		assert_eq((res2["preset"] as TeamPresetScript).uniform_pattern, pat, "Pattern %s preserved in roundtrip" % pat)
+
+	# Share code round-trip preserves new IDs too
+	preset.badge_id = "star_spangled"
+	preset.uniform_pattern = "raglan_sleeves"
+	var code: String = PresetSerializerScript.export_share_code(preset)
+	var imp: Dictionary = PresetSerializerScript.import_share_code(code, false)
+	assert_true(bool(imp["ok"]), "Share code with new ids imports cleanly")
+	var imp_preset: TeamPresetScript = imp["preset"] as TeamPresetScript
+	assert_eq(imp_preset.badge_id, "star_spangled", "Share code preserves new badge id")
+	assert_eq(imp_preset.uniform_pattern, "raglan_sleeves", "Share code preserves new uniform pattern")
+
+	# Backward compat: legacy "color_block" pattern is not in the list and falls back to "solid"
+	preset.uniform_pattern = "color_block"
+	var legacy: Dictionary = PresetSerializerScript.from_json(PresetSerializerScript.to_json(preset, false))
+	assert_true(bool(legacy["ok"]), "Legacy color_block JSON still parses")
+	assert_eq((legacy["preset"] as TeamPresetScript).uniform_pattern, "solid", "Legacy color_block falls back to solid")
+
+	# Backward compat: unknown badge id is preserved as-is (renderer falls back gracefully)
+	preset.badge_id = "mystery_badge"
+	var legacy_badge: Dictionary = PresetSerializerScript.from_json(PresetSerializerScript.to_json(preset, false))
+	assert_true(bool(legacy_badge["ok"]), "Unknown badge id JSON still parses")
+	assert_eq((legacy_badge["preset"] as TeamPresetScript).badge_id, "mystery_badge", "Unknown badge id preserved as-is")
+
+	# Menu label helpers return PT-BR labels for registered ids and pass through unknown ones
+	assert_eq(CustomizationMenuScript._badge_label("shield_classic"), "Escudo Clássico", "PT-BR badge label for shield_classic")
+	assert_eq(CustomizationMenuScript._badge_label("star_spangled"), "Espangado de Estrelas", "PT-BR badge label for star_spangled")
+	assert_eq(CustomizationMenuScript._badge_label("default"), "Padrão", "PT-BR badge label for default")
+	assert_eq(CustomizationMenuScript._badge_label("mystery_badge"), "mystery_badge", "Unknown badge id passes through")
+	assert_eq(CustomizationMenuScript._uniform_pattern_label("solid"), "Sólido", "PT-BR pattern label for solid")
+	assert_eq(CustomizationMenuScript._uniform_pattern_label("raglan_sleeves"), "Mangas Raglan", "PT-BR pattern label for raglan_sleeves")
+	assert_eq(CustomizationMenuScript._uniform_pattern_label("color_block"), "color_block", "Legacy pattern id passes through")

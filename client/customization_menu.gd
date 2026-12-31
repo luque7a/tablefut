@@ -689,6 +689,40 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	bar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar_1.add_child(bar_spacer)
 
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.name = "ValidationRow"
+	status_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	status_row.add_theme_constant_override("separation", 10)
+	bar_1.add_child(status_row)
+
+	_validation_label = Label.new()
+	_validation_label.name = "ValidationLabel"
+	_validation_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_validation_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_validation_label.clip_text = true
+	_validation_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_validation_label.add_theme_font_size_override("font_size", 12)
+	status_row.add_child(_validation_label)
+
+	_btn_lock_queue = Button.new()
+	_btn_lock_queue.name = "LockQueueButton"
+	_btn_lock_queue.text = "Travar p/ Fila PvP"
+	_btn_lock_queue.custom_minimum_size = Vector2(138.0, 26.0)
+	_btn_lock_queue.add_theme_font_size_override("font_size", 12)
+	_btn_lock_queue.focus_mode = Control.FOCUS_NONE
+	_btn_lock_queue.pressed.connect(func() -> void: lock_preset_for_pvp_queue())
+	status_row.add_child(_btn_lock_queue)
+
+	_btn_leave_queue = Button.new()
+	_btn_leave_queue.name = "LeaveQueueButton"
+	_btn_leave_queue.text = "Cancelar Fila PvP"
+	_btn_leave_queue.custom_minimum_size = Vector2(138.0, 26.0)
+	_btn_leave_queue.add_theme_font_size_override("font_size", 12)
+	_btn_leave_queue.focus_mode = Control.FOCUS_NONE
+	_btn_leave_queue.visible = false
+	_btn_leave_queue.pressed.connect(func() -> void: unlock_from_pvp_queue())
+	status_row.add_child(_btn_leave_queue)
+
 	_btn_launch_bot = Button.new()
 	_btn_launch_bot.name = "LaunchBotMatchButton"
 	_btn_launch_bot.text = "▶ Jogar vs Bot"
@@ -757,39 +791,6 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	FuticBrandScript.apply_alert_button(_btn_reset_budget, 10, 4)
 	_btn_reset_budget.pressed.connect(func() -> void: reset_all_budget())
 	budget_row.add_child(_btn_reset_budget)
-
-	var status_row: HBoxContainer = HBoxContainer.new()
-	status_row.name = "ValidationRow"
-	status_row.add_theme_constant_override("separation", 10)
-	parent.add_child(status_row)
-
-	_validation_label = Label.new()
-	_validation_label.name = "ValidationLabel"
-	_validation_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_validation_label.clip_text = true
-	_validation_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_validation_label.add_theme_font_size_override("font_size", 12)
-	status_row.add_child(_validation_label)
-
-	_btn_lock_queue = Button.new()
-	_btn_lock_queue.name = "LockQueueButton"
-	_btn_lock_queue.text = "Travar p/ Fila PvP"
-	_btn_lock_queue.custom_minimum_size = Vector2(138.0, 26.0)
-	_btn_lock_queue.add_theme_font_size_override("font_size", 12)
-	_btn_lock_queue.focus_mode = Control.FOCUS_NONE
-	_btn_lock_queue.pressed.connect(func() -> void: lock_preset_for_pvp_queue())
-	status_row.add_child(_btn_lock_queue)
-
-	_btn_leave_queue = Button.new()
-	_btn_leave_queue.name = "LeaveQueueButton"
-	_btn_leave_queue.text = "Cancelar Fila PvP"
-	_btn_leave_queue.custom_minimum_size = Vector2(138.0, 26.0)
-	_btn_leave_queue.add_theme_font_size_override("font_size", 12)
-	_btn_leave_queue.focus_mode = Control.FOCUS_NONE
-	_btn_leave_queue.visible = false
-	_btn_leave_queue.pressed.connect(func() -> void: unlock_from_pvp_queue())
-	status_row.add_child(_btn_leave_queue)
-
 
 func _build_club_and_roster_column(parent: HBoxContainer) -> void:
 	var scroll: ScrollContainer = ScrollContainer.new()
@@ -921,6 +922,7 @@ func _build_allocator_and_skills_column(parent: HBoxContainer) -> void:
 	var col: VBoxContainer = VBoxContainer.new()
 	col.name = "AllocatorColumn"
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 12)
 	scroll.add_child(col)
 
@@ -947,6 +949,7 @@ func _build_attrs_and_skills_tab(col: VBoxContainer) -> void:
 	_attrs_tab_box = VBoxContainer.new()
 	_attrs_tab_box.name = "AttrsTabBox"
 	_attrs_tab_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_attrs_tab_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_attrs_tab_box.add_theme_constant_override("separation", 12)
 	col.add_child(_attrs_tab_box)
 
@@ -992,12 +995,14 @@ func _build_attrs_and_skills_tab(col: VBoxContainer) -> void:
 	var split: HBoxContainer = HBoxContainer.new()
 	split.name = "AttrsSkillsSplit"
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 16)
 	_attrs_tab_box.add_child(split)
 
 	var attrs_card: PanelContainer = PanelContainer.new()
 	attrs_card.name = "AttributesCard"
 	attrs_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	attrs_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	attrs_card.size_flags_stretch_ratio = 1.24
 	attrs_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.10, 0.16, 0.94), Color(0.22, 0.36, 0.56, 0.85), 10, 14, 12, 1))
 	split.add_child(attrs_card)
@@ -1013,13 +1018,22 @@ func _build_attrs_and_skills_tab(col: VBoxContainer) -> void:
 	attrs_hdr.modulate = Color(0.95, 0.86, 0.48, 1.0)
 	attrs_vbox.add_child(attrs_hdr)
 
+	var attrs_scroll: ScrollContainer = ScrollContainer.new()
+	attrs_scroll.name = "AttrsScroll"
+	attrs_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	attrs_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	attrs_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	attrs_vbox.add_child(attrs_scroll)
 	_attr_rows_container = VBoxContainer.new()
+	_attr_rows_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_attr_rows_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_attr_rows_container.add_theme_constant_override("separation", 10)
-	attrs_vbox.add_child(_attr_rows_container)
+	attrs_scroll.add_child(_attr_rows_container)
 
 	var skills_card: PanelContainer = PanelContainer.new()
 	skills_card.name = "SkillsCard"
 	skills_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skills_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	skills_card.size_flags_stretch_ratio = 0.86
 	skills_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.07, 0.10, 0.16, 0.94), Color(0.22, 0.36, 0.56, 0.85), 10, 14, 12, 1))
 	split.add_child(skills_card)
@@ -1053,9 +1067,17 @@ func _build_attrs_and_skills_tab(col: VBoxContainer) -> void:
 	sk_sub.modulate = Color(0.68, 0.78, 0.90, 1.0)
 	skills_vbox.add_child(sk_sub)
 
+	var skills_scroll: ScrollContainer = ScrollContainer.new()
+	skills_scroll.name = "SkillsScroll"
+	skills_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skills_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	skills_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	skills_vbox.add_child(skills_scroll)
 	_skills_container = VBoxContainer.new()
+	_skills_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skills_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_skills_container.add_theme_constant_override("separation", 8)
-	skills_vbox.add_child(_skills_container)
+	skills_scroll.add_child(_skills_container)
 
 
 func _build_formation_tab(parent: VBoxContainer) -> void:
@@ -1209,7 +1231,7 @@ func _build_club_and_code_tab(parent: VBoxContainer) -> void:
 	_uniform_option = OptionButton.new()
 	_uniform_option.custom_minimum_size = Vector2(0.0, 34.0)
 	for pat: String in PresetSerializerScript.UNIFORM_PATTERNS:
-		_uniform_option.add_item(pat)
+		_uniform_option.add_item(_uniform_pattern_label(pat))
 	_uniform_option.item_selected.connect(func(_idx: int) -> void: _on_club_controls_committed())
 	id_col.add_child(_uniform_option)
 
@@ -1220,7 +1242,7 @@ func _build_club_and_code_tab(parent: VBoxContainer) -> void:
 	_badge_option = OptionButton.new()
 	_badge_option.custom_minimum_size = Vector2(0.0, 34.0)
 	for bid: String in PresetSerializerScript.BADGE_IDS:
-		_badge_option.add_item(bid)
+		_badge_option.add_item(_badge_label(bid))
 	_badge_option.item_selected.connect(func(_idx: int) -> void: _on_club_controls_committed())
 	id_col.add_child(_badge_option)
 
@@ -1377,8 +1399,8 @@ func refresh_all() -> void:
 		_primary_color_btn.disabled = is_locked_for_queue
 		_secondary_color_btn.disabled = is_locked_for_queue
 
-		_select_option_by_text(_uniform_option, team.uniform_pattern)
-		_select_option_by_text(_badge_option, team.badge_id)
+		_select_option_by_id(_uniform_option, PresetSerializerScript.UNIFORM_PATTERNS, team.uniform_pattern)
+		_select_option_by_id(_badge_option, PresetSerializerScript.BADGE_IDS, team.badge_id)
 		_uniform_option.disabled = is_locked_for_queue
 		_badge_option.disabled = is_locked_for_queue
 
@@ -1799,8 +1821,8 @@ func _on_club_field_changed(_new_text: String) -> void:
 func _on_club_controls_committed() -> void:
 	if _refreshing_ui or is_locked_for_queue:
 		return
-	var pat: String = _uniform_option.get_item_text(_uniform_option.selected) if _uniform_option.selected >= 0 else "solid"
-	var bid: String = _badge_option.get_item_text(_badge_option.selected) if _badge_option.selected >= 0 else "shield_classic"
+	var pat: String = PresetSerializerScript.UNIFORM_PATTERNS[_uniform_option.selected] if _uniform_option.selected >= 0 and _uniform_option.selected < PresetSerializerScript.UNIFORM_PATTERNS.size() else "solid"
+	var bid: String = PresetSerializerScript.BADGE_IDS[_badge_option.selected] if _badge_option.selected >= 0 and _badge_option.selected < PresetSerializerScript.BADGE_IDS.size() else "shield_classic"
 	set_club_identity(
 		_preset_name_edit.text,
 		_club_name_edit.text,
@@ -1811,13 +1833,61 @@ func _on_club_controls_committed() -> void:
 	)
 
 
-func _select_option_by_text(opt: OptionButton, target: String) -> void:
+func _select_option_by_id(opt: OptionButton, ids: Array[String], target: String) -> void:
 	for i: int in range(opt.item_count):
-		if opt.get_item_text(i) == target:
+		if i < ids.size() and ids[i] == target:
 			opt.select(i)
 			return
 	if opt.item_count > 0:
 		opt.select(0)
+
+
+static func _uniform_pattern_label(pattern_id: String) -> String:
+	match pattern_id:
+		"solid":
+			return "Sólido"
+		"vertical_stripes":
+			return "Listras Verticais"
+		"horizontal_hoops":
+			return "Cercados Horizontais"
+		"diagonal_sash":
+			return "Faixa Diagonal"
+		"halves":
+			return "Metades"
+		"chest_band":
+			return "Faixa no Peito"
+		"chevron":
+			return "Chevron"
+		"raglan_sleeves":
+			return "Mangas Raglan"
+		_:
+			return pattern_id
+
+
+static func _badge_label(badge_id: String) -> String:
+	match badge_id:
+		"shield_classic":
+			return "Escudo Clássico"
+		"crest_stripes":
+			return "Faixas de Cresta"
+		"diamond_star":
+			return "Estrela Diamante"
+		"crown_fc":
+			return "Coroa FC"
+		"hex_tactical":
+			return "Hex Tático"
+		"roundel":
+			return "Roundel"
+		"winged_crest":
+			return "Cresta Alada"
+		"star_spangled":
+			return "Espangado de Estrelas"
+		"chevron_shield":
+			return "Escudo Chevron"
+		"default":
+			return "Padrão"
+		_:
+			return badge_id
 
 
 func _apply_store_op_feedback(res: Dictionary, success_msg: String) -> void:

@@ -800,59 +800,48 @@ static func _find_fallback_cell(
 	team_side: int,
 	occupied: Dictionary
 ) -> Vector2i:
+	# Circular formation: displaced athletes surround the contested cell ring
+	# by ring (Chebyshev rings) instead of queuing in a straight line toward
+	# their own goal. Each ring is scanned clockwise starting at the corner
+	# nearest the defensive side, so the first displaced athlete lands just
+	# behind the winner and the others fan out around the cell, forming a
+	# circle around the occupied square.
 	var def_dx: int = -1 if team_side == SimConstantsScript.TeamSide.LEFT else 1
-	var own_goal_x: int = SimConstantsScript.GRID_MIN_X if team_side == SimConstantsScript.TeamSide.LEFT else SimConstantsScript.GRID_MAX_X
+	var max_r: int = maxi(
+		maxi(SimConstantsScript.GRID_MAX_X - origin.x, origin.x - SimConstantsScript.GRID_MIN_X),
+		maxi(SimConstantsScript.GRID_MAX_Y - origin.y, origin.y - SimConstantsScript.GRID_MIN_Y)
+	)
+	for r: int in range(1, max_r + 1):
+		for cand: Vector2i in _ring_cells_around(origin, r, def_dx):
+			if SimConstantsScript.is_valid_grid_cell(cand) and not occupied.has(cand):
+				return cand
+	return origin
 
-	# Stage 1: Defensive ray toward own goal along same y
-	var step_x: int = origin.x + def_dx
-	while step_x >= SimConstantsScript.GRID_MIN_X and step_x <= SimConstantsScript.GRID_MAX_X:
-		var cand: Vector2i = Vector2i(step_x, origin.y)
-		if not occupied.has(cand):
-			return cand
-		step_x += def_dx
 
-	# Stage 2: Adjacent y at origin.x (preferring closer to CENTER_Y)
-	var dy_order: Array[int] = [-1, 1]
-	if origin.y < int(SimConstantsScript.CENTER_Y):
-		dy_order = [1, -1]
-	for dy: int in dy_order:
-		var cand_y: Vector2i = Vector2i(origin.x, origin.y + dy)
-		if SimConstantsScript.is_valid_grid_cell(cand_y) and not occupied.has(cand_y):
-			return cand_y
-
-	# Stage 3: Nearest free cell spiral across entire grid
-	var best_cell: Vector2i = origin
-	var best_dist_sq: int = 1000000
-	var best_goal_dist: int = 1000000
-	var best_center_y_dist: int = 1000000
-
-	for x: int in range(SimConstantsScript.GRID_MIN_X, SimConstantsScript.GRID_MAX_X + 1):
-		for y: int in range(SimConstantsScript.GRID_MIN_Y, SimConstantsScript.GRID_MAX_Y + 1):
-			var cell: Vector2i = Vector2i(x, y)
-			if occupied.has(cell):
-				continue
-			var dx: int = x - origin.x
-			var dy: int = y - origin.y
-			var dist_sq: int = dx * dx + dy * dy
-			var goal_dist: int = abs(x - own_goal_x)
-			var center_y_dist: int = abs(y - int(SimConstantsScript.CENTER_Y))
-
-			var better: bool = false
-			if dist_sq < best_dist_sq:
-				better = true
-			elif dist_sq == best_dist_sq:
-				if goal_dist < best_goal_dist:
-					better = true
-				elif goal_dist == best_goal_dist:
-					if center_y_dist < best_center_y_dist:
-						better = true
-					elif center_y_dist == best_center_y_dist and y < best_cell.y:
-						better = true
-
-			if better:
-				best_cell = cell
-				best_dist_sq = dist_sq
-				best_goal_dist = goal_dist
-				best_center_y_dist = center_y_dist
-
-	return best_cell
+static func _ring_cells_around(origin: Vector2i, r: int, def_dx: int) -> Array[Vector2i]:
+	# Deterministic perimeter walk of the square ring at Chebyshev distance r
+	# (exactly 8r cells), starting at the corner closest to the defensive side.
+	var cells: Array[Vector2i] = []
+	var ox: int = origin.x
+	var oy: int = origin.y
+	if def_dx < 0:
+		# Top-left corner, clockwise: top -> right -> bottom -> left
+		for dx: int in range(-r, r + 1):
+			cells.append(Vector2i(ox + dx, oy - r))
+		for dy: int in range(-r + 1, r + 1):
+			cells.append(Vector2i(ox + r, oy + dy))
+		for dx: int in range(r - 1, -r - 1, -1):
+			cells.append(Vector2i(ox + dx, oy + r))
+		for dy: int in range(r - 1, -r, -1):
+			cells.append(Vector2i(ox - r, oy + dy))
+	else:
+		# Top-right corner, clockwise: top -> left -> bottom -> right
+		for dx: int in range(r, -r - 1, -1):
+			cells.append(Vector2i(ox + dx, oy - r))
+		for dy: int in range(-r + 1, r + 1):
+			cells.append(Vector2i(ox - r, oy + dy))
+		for dx: int in range(-r + 1, r + 1):
+			cells.append(Vector2i(ox + dx, oy + r))
+		for dy: int in range(r - 1, -r, -1):
+			cells.append(Vector2i(ox + r, oy + dy))
+	return cells

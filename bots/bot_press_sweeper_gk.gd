@@ -139,7 +139,12 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 			elif p.is_skill_available("arrancada", state.turn_number):
 				po_m.skill_id = "arrancada"
 				sup_b += 2.0
-			var sup_pt: Vector2 = _find_safe_step(state, team_id, p.position, Vector2(clampf(p.position.x + attack_dir * 3.5, 2.0, 20.0), clampf(p.position.y + (1.0 if p.slot_index % 2 == 0 else -1.0), 1.5, 10.5)), sup_b)
+			var sup_target: Vector2 = _dispersed_target(
+				mates,
+				p,
+				Vector2(clampf(p.position.x + attack_dir * 3.5, 2.0, 20.0), clampf(p.position.y + (1.0 if p.slot_index % 2 == 0 else -1.0), 1.5, 10.5))
+			)
+			var sup_pt: Vector2 = _find_safe_step(state, team_id, p.position, sup_target, sup_b)
 			if sup_pt != p.position:
 				po_m.waypoints.append(sup_pt)
 			if not po_m.waypoints.is_empty() or not po_m.skill_id.is_empty():
@@ -161,7 +166,25 @@ func generate_orders(state: MatchStateScript, team_id: int) -> TurnOrdersScript:
 			orders.set_phase1(p.player_id, po_esp)
 			continue
 
-		var press_target: Vector2 = carrier.position if (carrier != null and carrier.team_id != team_id) else state.ball.position
+		var press_base: Vector2 = carrier.position if (carrier != null and carrier.team_id != team_id) else state.ball.position
+		# Only the single nearest field teammate presses the ball carrier;
+		# the others hold a spread containment shape so the swarm does not
+		# clump around the carrier.
+		var presser: PlayerStateScript = p
+		var presser_d: float = p.position.distance_to(press_base)
+		for m: PlayerStateScript in mates:
+			if m == null or m.is_goalkeeper():
+				continue
+			var md: float = m.position.distance_to(press_base)
+			if md < presser_d:
+				presser = m
+				presser_d = md
+		var press_target: Vector2
+		if p.player_id == presser.player_id:
+			press_target = press_base
+		else:
+			var contain_x: float = lerpf(own_goal_x, press_base.x, 0.55)
+			press_target = _dispersed_target(mates, p, Vector2(contain_x, press_base.y + float(p.slot_index - 3) * 2.0))
 		var nearest_opp: PlayerStateScript = _find_nearest_opponent(p.position, opps)
 		var po_p: PhaseOrderScript = PhaseOrderScript.new()
 		var press_b: float = p.get_mov_budget()

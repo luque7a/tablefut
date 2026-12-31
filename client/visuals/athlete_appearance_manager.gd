@@ -170,6 +170,14 @@ static func uniform_pattern_to_int(pattern_name: String) -> int:
 			return 3
 		"color_block":
 			return 4
+		"halves":
+			return 5
+		"chest_band":
+			return 6
+		"chevron":
+			return 7
+		"raglan_sleeves":
+			return 8
 		_:
 			return 0
 

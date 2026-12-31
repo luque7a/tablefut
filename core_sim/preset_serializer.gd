@@ -19,6 +19,10 @@ const BADGE_IDS: Array[String] = [
 	"diamond_star",
 	"crown_fc",
 	"hex_tactical",
+	"roundel",
+	"winged_crest",
+	"star_spangled",
+	"chevron_shield",
 	"default",
 ]
 
@@ -27,6 +31,10 @@ const UNIFORM_PATTERNS: Array[String] = [
 	"vertical_stripes",
 	"horizontal_hoops",
 	"diagonal_sash",
+	"halves",
+	"chest_band",
+	"chevron",
+	"raglan_sleeves",
 ]
 
 const ERR_EMPTY_CODE: String = "ERR_EMPTY_CODE"
